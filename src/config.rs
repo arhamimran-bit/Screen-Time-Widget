@@ -19,8 +19,29 @@ pub struct Config {
     /// brings it back.
     #[serde(default)]
     pub ignore: Vec<String>,
+    /// Optional "earn your fun" rule. Missing = off.
+    #[serde(default)]
+    pub limit: Option<Limit>,
     pub categories: Vec<Category>,
     pub other: Category,
+}
+
+/// "Entertainment may be at most `ratio` x today's Work." Over the limit, while you're actually
+/// on Entertainment, a "Time's up" popup appears every `popup_every_secs`. Resets each day.
+#[derive(Deserialize, Clone)]
+pub struct Limit {
+    /// Category that's limited, e.g. "Entertainment".
+    pub category: String,
+    /// Category whose time earns it, e.g. "Work".
+    pub earned_by: String,
+    /// 0.5 = 1 hour of Work earns 30 minutes of Entertainment.
+    pub ratio: f64,
+    #[serde(default = "default_popup_every")]
+    pub popup_every_secs: u64,
+}
+
+fn default_popup_every() -> u64 {
+    60
 }
 
 #[derive(Deserialize, Clone)]
@@ -57,6 +78,23 @@ pub struct SiteRule {
     pub domain: String,
     pub idle_secs: Option<u64>,
     pub count_while_video_plays: Option<bool>,
+    /// Only counts in this category when opened in the Chrome profile signed in with this
+    /// account (e.g. YouTube = Entertainment only in the "fun" profile). Elsewhere it's Other.
+    #[serde(default)]
+    pub account: Option<String>,
+}
+
+/// "site:youtube.com#me@gmail.com" -> ("site:youtube.com", Some("me@gmail.com")).
+/// Only sites that have an `account` rule are saved with the account attached.
+pub fn split_account(key: &str) -> (&str, Option<&str>) {
+    match key.split_once('#') {
+        Some((k, a)) => (k, Some(a)),
+        None => (key, None),
+    }
+}
+
+fn host_hit(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
 }
 
 fn default_idle() -> u64 {
@@ -104,17 +142,26 @@ impl Config {
 
     /// Key to store time under for a web page: "site:host", or "site:host/path" when a
     /// config rule names a path (e.g. "play.google.com/console" vs the Play Store itself).
-    pub fn site_key(&self, url: &str) -> Option<String> {
+    /// If a rule for this site is tied to a Chrome account, the account is attached
+    /// ("site:youtube.com#me@gmail.com"), so the time can be categorised by account.
+    /// `account`: the Chrome profile's account; None = an old extension that doesn't send it.
+    pub fn site_key(&self, url: &str, account: Option<&str>) -> Option<String> {
         let (host, path) = util::split_url(url)?;
         let mut best: Option<String> = None;
+        let mut by_account = false;
         for s in self.categories.iter().flat_map(|c| &c.sites) {
             let Some((d, dp)) = util::split_url(&s.domain) else { continue };
-            let host_hit = host == d || host.ends_with(&format!(".{d}"));
-            if !dp.is_empty() && host_hit && path_matches(&path, &dp) && best.as_ref().map_or(true, |b| dp.len() > b.len()) {
+            let hit = host_hit(&host, &d);
+            by_account |= hit && s.account.is_some();
+            if !dp.is_empty() && hit && path_matches(&path, &dp) && best.as_ref().map_or(true, |b| dp.len() > b.len()) {
                 best = Some(dp);
             }
         }
-        Some(format!("site:{host}{}", best.unwrap_or_default()))
+        let key = format!("site:{host}{}", best.unwrap_or_default());
+        Some(match account {
+            Some(a) if by_account => format!("{key}#{}", a.trim().to_ascii_lowercase()),
+            _ => key,
+        })
     }
 
     /// Is this "app:x.exe" / "site:host[/path]" key on the ignore list?
@@ -125,7 +172,7 @@ impl Config {
         if let Some(exe) = key.strip_prefix("app:") {
             return self.ignore.iter().any(|i| i.trim().eq_ignore_ascii_case(exe));
         }
-        let Some(site) = key.strip_prefix("site:") else { return false };
+        let Some(site) = split_account(key).0.strip_prefix("site:") else { return false };
         let host = site.split('/').next().unwrap_or(site);
         self.ignore.iter().filter_map(|i| util::host_of(i)).any(|d| host == d || host.ends_with(&format!(".{d}")))
     }
@@ -157,23 +204,39 @@ impl Config {
                     };
                 }
             }
-        } else if let Some(site) = key.strip_prefix("site:") {
-            // A site key is "host" or "host/path" (see `site_key`).
+        } else if let Some(site) = split_account(key).0.strip_prefix("site:") {
+            let account = split_account(key).1;
+            // A site key is "host" or "host/path" (see `site_key`), maybe with "#account".
             let (host, path) = match site.find('/') {
                 Some(i) => (&site[..i], &site[i..]),
                 None => (site, ""),
             };
             // Most specific match wins, so "keep.google.com" beats "google.com".
             let mut best: Option<(usize, &SiteRule, usize)> = None;
+            // A rule for another account: the time goes to Other, but keeps the nice name.
+            let mut other_name = None;
             for (i, c) in self.categories.iter().enumerate() {
                 for s in &c.sites {
                     let Some((d, dp)) = util::split_url(&s.domain) else { continue };
-                    let hit = (host == d || host.ends_with(&format!(".{d}"))) && path_matches(path, &dp);
+                    let hit = host_hit(host, &d) && path_matches(path, &dp);
+                    if !hit {
+                        continue;
+                    }
+                    // Time saved without an account (before this rule existed) still matches.
+                    if let (Some(want), Some(got)) = (&s.account, account) {
+                        if !want.trim().eq_ignore_ascii_case(got) {
+                            other_name.get_or_insert_with(|| s.name.clone());
+                            continue;
+                        }
+                    }
                     let score = d.len() + dp.len();
-                    if hit && best.map_or(true, |(_, _, len)| score > len) {
+                    if best.map_or(true, |(_, _, len)| score > len) {
                         best = Some((i, s, score));
                     }
                 }
+            }
+            if best.is_none() && other_name.is_some() {
+                return Rule { name: other_name, ..self.other_rule() };
             }
             if let Some((i, s, _)) = best {
                 let c = &self.categories[i];
@@ -185,12 +248,23 @@ impl Config {
                 };
             }
         }
+        self.other_rule()
+    }
+
+    fn other_rule(&self) -> Rule {
         Rule {
             cat: self.categories.len(),
             name: None,
             idle_secs: self.other.idle_secs,
             video: self.other.count_while_video_plays,
         }
+    }
+
+    /// The limit, if it's on: (limited category, earning category, rule).
+    pub fn limit(&self) -> Option<(usize, usize, &Limit)> {
+        let l = self.limit.as_ref()?;
+        let find = |name: &str| self.categories.iter().position(|c| c.name.trim().eq_ignore_ascii_case(name.trim()));
+        Some((find(&l.category)?, find(&l.earned_by)?, l)).filter(|(_, _, l)| l.ratio >= 0.0)
     }
 }
 
@@ -207,5 +281,29 @@ mod tests {
         assert!(c.is_ignored("site:www2.example.com/path"));
         assert!(!c.is_ignored("app:code.exe"));
         assert!(!c.is_ignored("site:notexample.com"));
+        assert!(c.is_ignored("site:example.com#me@x.com"));
+    }
+
+    #[test]
+    fn account_rules() {
+        let c: Config = serde_json::from_str(
+            r##"{"categories":[
+                {"name":"Work","color":"#000","sites":[{"name":"Claude","domain":"claude.ai"}]},
+                {"name":"Fun","color":"#000","sites":[{"name":"YouTube","domain":"youtube.com","account":"Fun@x.com"}]}
+               ],"other":{"name":"Other","color":"#000"}}"##,
+        )
+        .unwrap();
+        // Keys: the account is attached only where a rule cares about it.
+        assert_eq!(c.site_key("https://youtube.com/watch?v=1", Some("fun@x.com")).unwrap(), "site:youtube.com#fun@x.com");
+        assert_eq!(c.site_key("https://m.youtube.com/", Some("Main@x.com")).unwrap(), "site:m.youtube.com#main@x.com");
+        assert_eq!(c.site_key("https://youtube.com/", None).unwrap(), "site:youtube.com");
+        assert_eq!(c.site_key("https://claude.ai/new", Some("fun@x.com")).unwrap(), "site:claude.ai");
+        // Categories.
+        assert_eq!(c.rule_for("site:youtube.com#fun@x.com").cat, 1);
+        let other = c.rule_for("site:youtube.com#main@x.com");
+        assert_eq!((other.cat, other.name.as_deref()), (2, Some("YouTube")));
+        assert_eq!(c.rule_for("site:youtube.com#").cat, 2); // profile not signed in
+        assert_eq!(c.rule_for("site:youtube.com").cat, 1); // old data, before accounts
+        assert_eq!(c.rule_for("site:claude.ai").cat, 0);
     }
 }

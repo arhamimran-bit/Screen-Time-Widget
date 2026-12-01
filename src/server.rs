@@ -34,6 +34,10 @@ pub struct BrowserState {
     /// URL of a tab (in any window) that's playing a video/audio right now.
     #[serde(default)]
     pub media_url: String,
+    /// The Google account this Chrome profile is signed in with ("" = not signed in).
+    /// None = an older extension that doesn't send it.
+    #[serde(default)]
+    pub account: Option<String>,
 }
 
 fn yes() -> bool {
@@ -53,21 +57,24 @@ pub fn browser() -> Option<BrowserState> {
         .map(|(s, _)| s.clone())
 }
 
-/// The tab holding the microphone, from whichever Chrome profile reported one most recently.
-/// Only used while Windows confirms Chrome is actually using the mic.
-pub fn call_url() -> Option<String> {
+/// The tab holding the microphone, from whichever Chrome profile reported one most recently,
+/// with that profile's account. Only used while Windows confirms Chrome is actually using the mic.
+pub fn call_url() -> Option<(String, Option<String>)> {
     let list = PROFILES.lock().ok()?;
-    list.iter().filter(|(s, _)| !s.call_url.is_empty()).max_by_key(|(_, at)| *at).map(|(s, _)| s.call_url.clone())
+    list.iter()
+        .filter(|(s, _)| !s.call_url.is_empty())
+        .max_by_key(|(_, at)| *at)
+        .map(|(s, _)| (s.call_url.clone(), s.account.clone()))
 }
 
-/// The tab playing a video, from the latest Chrome report. Only trusted if it's fresh: the
-/// extension reports at least every 30s, so an older one means Chrome was closed.
-pub fn media_url() -> Option<String> {
+/// The tab playing a video, from the latest Chrome report, with that profile's account. Only
+/// trusted if it's fresh: the extension reports at least every 30s, so older means Chrome closed.
+pub fn media_url() -> Option<(String, Option<String>)> {
     let list = PROFILES.lock().ok()?;
     list.iter()
         .filter(|(s, at)| !s.media_url.is_empty() && at.elapsed() < Duration::from_secs(70))
         .max_by_key(|(_, at)| *at)
-        .map(|(s, _)| s.media_url.clone())
+        .map(|(s, _)| (s.media_url.clone(), s.account.clone()))
 }
 
 fn store(state: BrowserState) {

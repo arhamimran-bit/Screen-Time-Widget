@@ -148,7 +148,8 @@ impl IconLoader {
 
     pub unsafe fn load(&self, rt: &ID2D1HwndRenderTarget, key: &str, paths: &AppPaths) -> Option<ID2D1Bitmap> {
         if let Some(site) = key.strip_prefix("site:") {
-            let domain = site.split('/').next().unwrap_or(site); // "play.google.com/console" -> host
+            // "play.google.com/console" -> host; "youtube.com#me@gmail.com" -> host
+            let domain = site.split(['/', '#']).next().unwrap_or(site);
             return self.from_file(rt, &site_icon_path(domain));
         }
         let source = paths.map.get(key)?;

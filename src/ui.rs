@@ -70,24 +70,24 @@ const fn rgb(hex: u32) -> D2D1_COLOR_F {
         a: 1.0,
     }
 }
-const BG: D2D1_COLOR_F = rgb(0x1C1C1E);
+pub(crate) const BG: D2D1_COLOR_F = rgb(0x1C1C1E);
 const PANEL: D2D1_COLOR_F = rgb(0x242427);
-const TEXT: D2D1_COLOR_F = rgb(0xF2F2F7);
-const TEXT2: D2D1_COLOR_F = rgb(0xD1D1D6);
-const SUB: D2D1_COLOR_F = rgb(0x8E8E93);
-const GRID: D2D1_COLOR_F = rgb(0x333337);
+pub(crate) const TEXT: D2D1_COLOR_F = rgb(0xF2F2F7);
+pub(crate) const TEXT2: D2D1_COLOR_F = rgb(0xD1D1D6);
+pub(crate) const SUB: D2D1_COLOR_F = rgb(0x8E8E93);
+pub(crate) const GRID: D2D1_COLOR_F = rgb(0x333337);
 const HOVER: D2D1_COLOR_F = rgb(0x323236);
 const SEG_BG: D2D1_COLOR_F = rgb(0x2A2A2D);
 const SEG_ON: D2D1_COLOR_F = rgb(0x434347);
-const WHITE: D2D1_COLOR_F = rgb(0xFFFFFF);
-const RED: D2D1_COLOR_F = rgb(0xFF6961);
+pub(crate) const WHITE: D2D1_COLOR_F = rgb(0xFFFFFF);
+pub(crate) const RED: D2D1_COLOR_F = rgb(0xFF6961);
 const GREEN: D2D1_COLOR_F = rgb(0x4CD964);
 
-fn alpha(c: D2D1_COLOR_F, a: f32) -> D2D1_COLOR_F {
+pub(crate) fn alpha(c: D2D1_COLOR_F, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { a: c.a * a, ..c }
 }
 
-fn parse_color(s: &str) -> D2D1_COLOR_F {
+pub(crate) fn parse_color(s: &str) -> D2D1_COLOR_F {
     u32::from_str_radix(s.trim().trim_start_matches('#'), 16).map(rgb).unwrap_or(SUB)
 }
 
@@ -121,12 +121,14 @@ struct Fonts {
     letter: IDWriteTextFormat,
     icon: IDWriteTextFormat,
     chevron: IDWriteTextFormat,
+    pill: IDWriteTextFormat,
+    pill_icon: IDWriteTextFormat,
 }
 
 /// Window-bound drawing objects. Recreated if Windows says the target was lost.
-struct Gfx {
-    rt: ID2D1HwndRenderTarget,
-    brush: ID2D1SolidColorBrush,
+pub(crate) struct Gfx {
+    pub(crate) rt: ID2D1HwndRenderTarget,
+    pub(crate) brush: ID2D1SolidColorBrush,
     /// Logos per item key. None = no logo found (yet).
     icons: RefCell<HashMap<String, Option<ID2D1Bitmap>>>,
 }
@@ -157,6 +159,8 @@ struct App {
     summary: Option<Summary>,
     names: HashMap<String, String>,
     current: Option<Activity>,
+    /// Today's fun budget (config "limit"), None when the limit is off.
+    fun: Option<Budget>,
 
     last_tick: Instant,
     carry_ms: u64,
@@ -211,6 +215,13 @@ struct Summary {
     insight_color: D2D1_COLOR_F,
 }
 
+/// Today's fun budget: `allowed` = earned from Work, `used` = Entertainment so far.
+struct Budget {
+    cat: usize,
+    allowed: u64,
+    used: u64,
+}
+
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
@@ -261,20 +272,7 @@ pub fn run() {
         .expect("create window");
 
         // Windows 11 look: rounded corners, subtle border.
-        let corner = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner as *const _ as *const _,
-            std::mem::size_of_val(&corner) as u32,
-        );
-        let border: u32 = 0x003A3A3C; // COLORREF is 0x00BBGGRR
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &border as *const _ as *const _,
-            std::mem::size_of_val(&border) as u32,
-        );
+        round_corners(hwnd);
 
         let dpi = GetDpiForWindow(hwnd).max(96);
         let (w, h) = (scale(W, dpi), scale(H, dpi));
@@ -288,6 +286,7 @@ pub fn run() {
             D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).expect("Direct2D");
         let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).expect("DirectWrite");
         let fonts = create_fonts(&dw).expect("fonts");
+        crate::nag::init(&d2d, &dw);
 
         let (config, config_error) = match Config::load() {
             Ok(c) => (c, None),
@@ -319,6 +318,7 @@ pub fn run() {
             summary: None,
             names: HashMap::new(),
             current: None,
+            fun: None,
             last_tick: now,
             carry_ms: 0,
             last_save: now,
@@ -407,10 +407,12 @@ unsafe fn create_fonts(dw: &IDWriteFactory) -> Result<Fonts> {
         letter: font(dw, text, 11.0, semi, center, false)?,
         icon: font(dw, icons, 15.0, reg, center, false)?,
         chevron: font(dw, icons, 10.0, reg, center, false)?,
+        pill: font(dw, text, 11.5, semi, lead, false)?,
+        pill_icon: font(dw, icons, 10.5, reg, center, false)?,
     })
 }
 
-unsafe fn font(
+pub(crate) unsafe fn font(
     dw: &IDWriteFactory,
     family: PCWSTR,
     size: f32,
@@ -681,12 +683,58 @@ impl App {
             }
         }
 
+        self.update_limit();
+
         if now.duration_since(self.last_save) >= Duration::from_secs(30) {
             self.day.save();
             self.last_save = now;
         }
         self.summary = None;
         self.invalidate();
+    }
+
+    /// The fun limit: today's Entertainment may be at most `ratio` x today's Work.
+    /// Works out what's left, and asks for the "Time's up" popup while you're on Entertainment
+    /// with nothing left. Today's numbers come straight from today's file, so it resets at midnight.
+    fn update_limit(&mut self) {
+        let Some((cat, earn, ratio, every)) = self.config.limit().map(|(c, e, l)| (c, e, l.ratio, l.popup_every_secs)) else {
+            self.fun = None;
+            crate::nag::tick(None, 60);
+            return;
+        };
+        let (mut used, mut earned) = (0u64, 0u64);
+        for (key, it) in &self.day.items {
+            if self.config.is_ignored(key) {
+                continue;
+            }
+            match self.config.rule_for(key).cat {
+                c if c == cat => used += it.secs,
+                c if c == earn => earned += it.secs,
+                _ => {}
+            }
+        }
+        let b = Budget { cat, allowed: (earned as f64 * ratio) as u64, used };
+        let on_fun = self.current.as_ref().is_some_and(|a| a.counting && a.cat == cat);
+        let text = (on_fun && b.used >= b.allowed).then(|| {
+            let (fun, work) = (self.config.cat(cat), self.config.cat(earn));
+            let over = b.used - b.allowed;
+            // Work needed to clear what you're over by, plus earn 10 more minutes.
+            let need = ((over + 600) as f64 / ratio).ceil() as u64;
+            crate::nag::NagText {
+                icon: fun.icon.clone(),
+                color: parse_color(&fun.color),
+                button_color: parse_color(&work.color),
+                sub: if b.allowed == 0 {
+                    format!("No {} earned yet today", fun.name.to_lowercase())
+                } else {
+                    format!("{} of {} {} used today", util::fmt_dur(b.used), util::fmt_dur(b.allowed), fun.name.to_lowercase())
+                },
+                body: format!("Work {} to earn 10m more.", util::fmt_dur(need)),
+                foot: format!("1h of {} = {}", work.name.to_lowercase(), util::fmt_dur((3600.0 * ratio) as u64)),
+            }
+        });
+        crate::nag::tick(text, every);
+        self.fun = Some(b);
     }
 
     fn fill_icons_from_running(&mut self) -> bool {
@@ -1070,28 +1118,7 @@ impl App {
     }
 
     unsafe fn create_gfx(&self) -> Result<Gfx> {
-        let mut rc = RECT::default();
-        GetClientRect(self.hwnd, &mut rc)?;
-        let props = D2D1_RENDER_TARGET_PROPERTIES {
-            // Software rendering: avoids loading GPU drivers into our process (keeps RAM tiny).
-            r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_UNKNOWN, alphaMode: D2D1_ALPHA_MODE_UNKNOWN },
-            dpiX: self.dpi as f32,
-            dpiY: self.dpi as f32,
-            usage: D2D1_RENDER_TARGET_USAGE_NONE,
-            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
-        };
-        let hprops = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-            hwnd: self.hwnd,
-            pixelSize: D2D_SIZE_U {
-                width: (rc.right - rc.left).max(1) as u32,
-                height: (rc.bottom - rc.top).max(1) as u32,
-            },
-            presentOptions: D2D1_PRESENT_OPTIONS_NONE,
-        };
-        let rt = self.d2d.CreateHwndRenderTarget(&props, &hprops)?;
-        let brush = rt.CreateSolidColorBrush(&WHITE, None)?;
-        Ok(Gfx { rt, brush, icons: RefCell::new(HashMap::new()) })
+        create_gfx(&self.d2d, self.hwnd, self.dpi)
     }
 
     unsafe fn draw(&self, g: &Gfx, s: &Summary) -> Result<()> {
@@ -1157,7 +1184,8 @@ impl App {
         let bw = self.text_width(&big, &f.total);
         let suffix = if s.period == Period::Day { "today" } else { "avg / day" };
         text(g, suffix, &f.suffix, 16.0 + bw + 7.0, 52.0, LEFT_W - 16.0, 72.0, SUB);
-        text(g, &s.insight, &f.sub, 17.0, 78.0, LEFT_W - 16.0, 94.0, s.insight_color);
+        let insight_r = self.draw_fun_pill(g).unwrap_or(LEFT_W - 16.0);
+        text(g, &s.insight, &f.sub, 17.0, 78.0, insight_r, 94.0, s.insight_color);
 
         // Chart grid + y labels.
         let ch = CHART_B - CHART_T;
@@ -1209,6 +1237,28 @@ impl App {
                 y -= h;
             }
         }
+    }
+
+    /// Small pill at the right of the insight line: how much fun time is left today
+    /// ("🎮 18m left"), red once it's used up ("4m over"). Returns where the insight text must
+    /// stop so they don't overlap. Same in every tab: it's always about today.
+    unsafe fn draw_fun_pill(&self, g: &Gfx) -> Option<f32> {
+        let b = self.fun.as_ref()?;
+        let c = self.config.cat(b.cat);
+        let (label, col) = if b.allowed > b.used {
+            (format!("{} left", util::fmt_dur(b.allowed - b.used)), parse_color(&c.color))
+        } else if b.used - b.allowed >= 60 {
+            (format!("{} over", util::fmt_dur(b.used - b.allowed)), RED)
+        } else {
+            ("0m left".to_string(), RED)
+        };
+        let f = &self.fonts;
+        let (t, bot, right) = (77.0, 95.0, LEFT_W - 16.0);
+        let left = right - (8.0 + 12.0 + 4.0 + self.text_width(&label, &f.pill) + 9.0);
+        round(g, left, t, right, bot, 9.0, alpha(col, 0.16));
+        text(g, &c.icon, &f.pill_icon, left + 6.0, t, left + 20.0, bot, col);
+        text(g, &label, &f.pill, left + 24.0, t, right, bot, col);
+        Some(left - 6.0)
     }
 
     /// Right side, summary: one row per category. Click a row to slide in its breakdown.
@@ -1333,6 +1383,42 @@ impl App {
 }
 
 // ---------- Helpers ----------
+/// A Direct2D drawing surface for a window (the widget, or the "Time's up" popup).
+pub(crate) unsafe fn create_gfx(d2d: &ID2D1Factory, hwnd: HWND, dpi: u32) -> Result<Gfx> {
+    let mut rc = RECT::default();
+    GetClientRect(hwnd, &mut rc)?;
+    let props = D2D1_RENDER_TARGET_PROPERTIES {
+        // Software rendering: avoids loading GPU drivers into our process (keeps RAM tiny).
+        r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_UNKNOWN, alphaMode: D2D1_ALPHA_MODE_UNKNOWN },
+        dpiX: dpi as f32,
+        dpiY: dpi as f32,
+        usage: D2D1_RENDER_TARGET_USAGE_NONE,
+        minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+    };
+    let hprops = D2D1_HWND_RENDER_TARGET_PROPERTIES {
+        hwnd,
+        pixelSize: D2D_SIZE_U { width: (rc.right - rc.left).max(1) as u32, height: (rc.bottom - rc.top).max(1) as u32 },
+        presentOptions: D2D1_PRESENT_OPTIONS_NONE,
+    };
+    let rt = d2d.CreateHwndRenderTarget(&props, &hprops)?;
+    let brush = rt.CreateSolidColorBrush(&WHITE, None)?;
+    Ok(Gfx { rt, brush, icons: RefCell::new(HashMap::new()) })
+}
+
+/// Windows 11 look for a popup window: rounded corners, subtle border.
+pub(crate) unsafe fn round_corners(hwnd: HWND) {
+    let corner = DWMWCP_ROUND;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &corner as *const _ as *const _,
+        std::mem::size_of_val(&corner) as u32,
+    );
+    let border: u32 = 0x003A3A3C; // COLORREF is 0x00BBGGRR
+    let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as *const _, std::mem::size_of_val(&border) as u32);
+}
+
 fn max_scroll(n_items: usize) -> f32 {
     (n_items as f32 * LIST_ROW + 6.0 - (H - LIST_TOP)).max(0.0)
 }
@@ -1350,16 +1436,16 @@ fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
-fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F {
+pub(crate) fn rect(l: f32, t: f32, r: f32, b: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: l, top: t, right: r, bottom: b }
 }
 
-unsafe fn fill(g: &Gfx, l: f32, t: f32, r: f32, b: f32, c: D2D1_COLOR_F) {
+pub(crate) unsafe fn fill(g: &Gfx, l: f32, t: f32, r: f32, b: f32, c: D2D1_COLOR_F) {
     g.brush.SetColor(&c);
     g.rt.FillRectangle(&rect(l, t, r, b), &g.brush);
 }
 
-unsafe fn round(g: &Gfx, l: f32, t: f32, r: f32, b: f32, radius: f32, c: D2D1_COLOR_F) {
+pub(crate) unsafe fn round(g: &Gfx, l: f32, t: f32, r: f32, b: f32, radius: f32, c: D2D1_COLOR_F) {
     g.brush.SetColor(&c);
     let rr = D2D1_ROUNDED_RECT { rect: rect(l, t, r, b), radiusX: radius, radiusY: radius };
     g.rt.FillRoundedRectangle(&rr, &g.brush);
@@ -1371,7 +1457,7 @@ unsafe fn line(g: &Gfx, x0: f32, y0: f32, x1: f32, y1: f32, c: D2D1_COLOR_F) {
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn text(g: &Gfx, s: &str, fmt: &IDWriteTextFormat, l: f32, t: f32, r: f32, b: f32, c: D2D1_COLOR_F) {
+pub(crate) unsafe fn text(g: &Gfx, s: &str, fmt: &IDWriteTextFormat, l: f32, t: f32, r: f32, b: f32, c: D2D1_COLOR_F) {
     if s.is_empty() {
         return;
     }

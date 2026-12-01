@@ -23,6 +23,17 @@ async function profileId() {
   return id;
 }
 
+// The Google account this Chrome profile is signed in with ("" if none). The widget uses it for
+// rules like "YouTube is Entertainment only in my fun profile". It never leaves your laptop.
+async function account() {
+  try {
+    const info = await chrome.identity.getProfileUserInfo({ accountStatus: 'ANY' });
+    return info?.email || '';
+  } catch (_) {
+    return '';
+  }
+}
+
 // Same rule as the widget: "https://www.YouTube.com/x" -> "youtube.com".
 function hostOf(url) {
   try {
@@ -99,7 +110,7 @@ async function report() {
     const res = await fetch(`${BASE}/state`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-STW': '1' },
-      body: JSON.stringify({ id: await profileId(), url, playing, focused, call_url, media_url }),
+      body: JSON.stringify({ id: await profileId(), account: await account(), url, playing, focused, call_url, media_url }),
     });
     // The widget says when it's missing this site's logo.
     if (tab && (await res.text()) === 'need_icon') sendIcon(tab);

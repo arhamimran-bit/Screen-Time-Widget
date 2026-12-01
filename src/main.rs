@@ -14,6 +14,7 @@ mod calls;
 mod config;
 mod dates;
 mod icons;
+mod nag;
 mod server;
 mod settings;
 mod storage;

@@ -2,6 +2,8 @@
 
 A tiny, private screen-time widget for Windows 11. It shows **where your laptop time actually goes**: how much is work and how much is entertainment, and **at what time of day** you're most productive.
 
+> **Windows only** (Windows 10/11). It uses Windows APIs directly, so it won't run on macOS or Linux.
+
 ![Screen Time Widget](docs/screenshot.png)
 
 - **Native and tiny**: a single ~0.5 MB `.exe` written in Rust against the Win32 API. Uses about 8–16 MB of RAM and about 0% CPU. No Electron, no web view, no runtime.
@@ -20,6 +22,8 @@ A tiny, private screen-time widget for Windows 11. It shows **where your laptop 
 | **Breakdown** | Click a category to slide in every app and site inside it, with real logos. Scroll with the mouse wheel. |
 | **Calls win** | With a laptop + monitor, you can be in a call on one screen and click around on the other. While an app is using the microphone (Zoom, Discord, Google Meet in Chrome…, even when muted), the time goes to the call. |
 | **Smart idle detection** | Stops counting 2 minutes after you walk away, but keeps counting while a video plays: in any Chrome tab (YouTube, Drive…) or any app playing sound (VLC, a Zoom call…). Games can require input. The desktop, taskbar, Start menu and desktop widgets count as "Not tracking", so they never add screen time, unless a video is still playing: click the empty desktop while YouTube plays on your other screen and the video keeps counting until you pause it. |
+| **Earn your fun** *(optional, off by default)* | Entertainment can be at most a share of today's Work, e.g. half: 1h of work earns 30m. A small pill shows how much is left ("34m left"). Once it's used up, a *Time's up* popup appears every minute while you're on Entertainment, with no snooze. Resets at midnight. |
+| **Per-profile sites** *(optional)* | Using several Chrome profiles? A site can count in a category only in one of them, e.g. YouTube is Entertainment in your *fun* profile but Other in your study profile. |
 | **Widget behaviour** | Drag to move. Right-click for *Always on top*, *Lock position*, *Start with Windows*, *Edit categories*, *Exit*. |
 
 ## Install
@@ -44,7 +48,7 @@ Run `target\release\ScreenTimeWidget.exe`. The widget appears in the top-right c
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and select the `extension` folder of this project.
-3. Using several Chrome profiles? Repeat this in each profile. Tracking is by website, not by profile.
+3. Using several Chrome profiles? Repeat this in each profile. Tracking is by website; the profile only matters for sites you tie to an account (see below).
 
 Without the extension, all browser time shows up as "Google Chrome". The extension only talks to the widget on `127.0.0.1` (your own machine). Edge and Brave can load the same extension, but only `chrome.exe` is mapped to it right now.
 
@@ -83,6 +87,8 @@ Right-click the widget and choose **Edit categories (config.json)**, or open `da
 - **Remove**: delete the line. That app or site's past time moves to *Other*; nothing is deleted.
 - **New category**: copy a whole category block and give it a new name and colour.
 - **Ignore something completely**: add it to the top-level `"ignore"` list, for example `"ignore": ["SomeOverlay.exe", "example.com"]`. It's never tracked, and its past time is hidden from all totals (your saved history isn't changed, so removing it from the list brings the time back).
+- **Only in one Chrome profile**: add the Google account that profile is signed in with, e.g. `{ "name": "YouTube", "domain": "youtube.com", "account": "you.fun@gmail.com" }`. YouTube then counts in this category only in that profile; in your other profiles it goes to *Other*. Time from before you added the rule stays where it was.
+- **Earn your fun (limit)**: add a top-level block `"limit": { "category": "Entertainment", "earned_by": "Work", "ratio": 0.5, "popup_every_secs": 60 }`. Entertainment may then use at most `ratio` × today's Work. Delete the block to turn it off.
 - **Per-item rules**: any app or site can override `idle_secs` and `count_while_video_plays`. A browser game can use `"idle_secs": 60, "count_while_video_plays": false`, so it only counts while you're actually playing (game sound alone doesn't count).
 
 Categories are applied when the widget draws, so changing them also re-sorts your past history.
@@ -112,6 +118,7 @@ A longer beginner-friendly explanation is in [docs/HOW_IT_WORKS.md](docs/HOW_IT_
 src/
   main.rs       entry point: single instance, DPI awareness, start server + UI
   ui.rs         window, message loop, mouse, animations, all drawing
+  nag.rs        the "Time's up" popup for the optional fun limit
   tracker.rs    which app/site is in front, idle detection
   config.rs     categories and matching rules
   storage.rs    one JSON file per day

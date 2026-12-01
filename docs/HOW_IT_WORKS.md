@@ -76,6 +76,8 @@ The extension is plain JS:
 
 It's like calling your own API, except the "server" is a few lines in `server.rs`, listening only on your own laptop.
 
+Each Chrome profile also sends the Google account it's signed in with (`chrome.identity`). That's how "YouTube counts as Entertainment only in the fun profile" works: for sites with an `account` rule, the time is saved under a key with the account attached (`site:youtube.com#you@gmail.com`), and the config decides at draw time which category that key belongs to.
+
 ## 4. Drawing (`ui.rs`)
 
 There's no HTML or CSS. We draw like on a `<canvas>`:
@@ -84,6 +86,8 @@ There's no HTML or CSS. We draw like on a `<canvas>`:
 
 Every paint redraws everything from scratch. It's a 460×214 image, so it takes under a millisecond.
 The slide animation just draws the summary and the detail panel shifted by an x-offset that moves from 0 to 1 over 220ms.
+
+**A second window: the "Time's up" popup (`nag.rs`).** One app can own several windows. The popup is its own window class with its own `wndproc`, but it's run by the *same* message loop and thread as the widget, so no extra thread is needed. Every 1-second tick, the widget adds up today's Work and Entertainment, works out what's left, and calls `nag::tick`. If you're on Entertainment with nothing left, the popup window is created in the middle of your screen and pulled to the front. Windows normally doesn't let a background app steal focus, so it briefly attaches to the input of the app in front (`AttachThreadInput`) to be allowed to. Clicking "Back to work" destroys the window, and the next tick a minute later can create it again.
 
 ## 5. Data and config
 

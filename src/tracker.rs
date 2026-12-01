@@ -58,15 +58,12 @@ const IGNORED: &[&str] = &[
     "shellhost.exe",
 ];
 
-/// explorer.exe draws the desktop and taskbar too. Only real File Explorer windows count.
-const SHELL_WINDOW_CLASSES: &[&str] = &[
-    "Progman",                             // desktop
-    "WorkerW",                             // desktop (with wallpaper)
-    "Shell_TrayWnd",                       // taskbar
-    "Shell_SecondaryTrayWnd",              // taskbar on a second monitor
-    "XamlExplorerHostIslandWindow",        // Alt+Tab / Task View
-    "TopLevelWindowForOverflowXamlIsland", // hidden tray icons
-    "NotifyIconOverflowWindow",
+/// explorer.exe also draws the desktop, taskbar, Alt+Tab, the virtual-desktop switcher and more.
+/// Only real File Explorer (folder) windows count; every other explorer window is "Not tracking".
+/// (An allow-list, so new or unknown shell windows can never show up as "File Explorer".)
+const FILE_EXPLORER_CLASSES: &[&str] = &[
+    "CabinetWClass", // File Explorer / Control Panel window
+    "ExploreWClass", // older File Explorer style
 ];
 
 /// `names` caches "C:\...\foo.exe" -> "Foo App" so we read the exe's description only once.
@@ -90,7 +87,7 @@ pub fn detect(config: &Config, names: &mut HashMap<String, String>) -> Option<Ac
         return playing_in_background(config, names); // nothing in front (desktop widget...)
     };
     let exe = fg_exe.unwrap_or_default();
-    if IGNORED.contains(&exe.as_str()) || (exe == "explorer.exe" && SHELL_WINDOW_CLASSES.contains(&class.as_str())) {
+    if IGNORED.contains(&exe.as_str()) || (exe == "explorer.exe" && !FILE_EXPLORER_CLASSES.contains(&class.as_str())) {
         // Desktop, taskbar, Start menu...: "Not tracking", unless a video is still playing.
         return playing_in_background(config, names);
     }
@@ -100,7 +97,7 @@ pub fn detect(config: &Config, names: &mut HashMap<String, String>) -> Option<Ac
     let mut playing = false;
     if exe == "chrome.exe" {
         if let Some(b) = server::browser() {
-            if let Some(site_key) = config.site_key(&b.url) {
+            if let Some(site_key) = config.site_key(&b.url, b.account.as_deref()) {
                 site_name = util::host_of(&b.url);
                 key = site_key;
                 playing = b.playing;
@@ -139,8 +136,8 @@ static LAST_APP: Mutex<Option<(String, String, u32)>> = Mutex::new(None);
 /// Paused or silent = "Not tracking", as before. This never takes time away from a real window
 /// in front (VS Code in front + YouTube on the other screen still counts as VS Code).
 fn playing_in_background(config: &Config, names: &mut HashMap<String, String>) -> Option<Activity> {
-    if let Some(url) = server::media_url() {
-        if let Some(key) = config.site_key(&url) {
+    if let Some((url, account)) = server::media_url() {
+        if let Some(key) = config.site_key(&url, account.as_deref()) {
             let rule = config.rule_for(&key);
             if rule.video && !config.is_ignored(&key) {
                 let name = rule.name.or_else(|| util::host_of(&url)).unwrap_or_default();
@@ -165,8 +162,8 @@ fn call_activity(config: &Config, names: &mut HashMap<String, String>, c: &calls
     let mut key = format!("app:{}", c.exe);
     let mut site_name = None;
     if c.exe == "chrome.exe" {
-        if let Some(url) = server::call_url() {
-            if let Some(site_key) = config.site_key(&url) {
+        if let Some((url, account)) = server::call_url() {
+            if let Some(site_key) = config.site_key(&url, account.as_deref()) {
                 site_name = util::host_of(&url);
                 key = site_key;
             }
