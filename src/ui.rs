@@ -567,17 +567,23 @@ const ID_AUTOSTART: usize = 3;
 const ID_CONFIG: usize = 4;
 const ID_DATA: usize = 5;
 const ID_EXIT: usize = 6;
+const ID_FUN_LIMIT: usize = 7;
+const ID_HELP: usize = 8;
 
 unsafe fn show_menu(hwnd: HWND) {
-    let Some((topmost, locked)) = with_app(|a| (a.settings.topmost, a.settings.locked)) else { return };
+    let Some((topmost, locked, fun_limit)) = with_app(|a| (a.settings.topmost, a.settings.locked, a.limit().is_some())) else {
+        return;
+    };
     let Ok(menu) = CreatePopupMenu() else { return };
     let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
     let _ = AppendMenuW(menu, MF_STRING | check(topmost), ID_TOPMOST, w!("Always on top"));
     let _ = AppendMenuW(menu, MF_STRING | check(locked), ID_LOCK, w!("Lock position"));
     let _ = AppendMenuW(menu, MF_STRING | check(autostart::is_enabled()), ID_AUTOSTART, w!("Start with Windows"));
+    let _ = AppendMenuW(menu, MF_STRING | check(fun_limit), ID_FUN_LIMIT, w!("Fun limit (earn it by working)"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, ID_CONFIG, w!("Edit categories (config.json)"));
     let _ = AppendMenuW(menu, MF_STRING, ID_DATA, w!("Open data folder"));
+    let _ = AppendMenuW(menu, MF_STRING, ID_HELP, w!("Help"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, w!("Exit"));
 
@@ -606,6 +612,15 @@ unsafe fn show_menu(hwnd: HWND) {
             });
         }
         ID_AUTOSTART => autostart::set(!autostart::is_enabled()),
+        ID_FUN_LIMIT => {
+            with_app(|a| {
+                a.settings.fun_limit = Some(a.limit().is_none());
+                a.settings.save();
+            });
+        }
+        ID_HELP => {
+            ShellExecuteW(hwnd, w!("open"), w!("https://github.com/arhamimran-bit/Screen-Time-Widget#readme"), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        }
         ID_CONFIG => open_path(hwnd, &config::path().display().to_string(), true),
         ID_DATA => open_path(hwnd, &util::app_dir().display().to_string(), false),
         ID_EXIT => {
@@ -699,7 +714,7 @@ impl App {
     /// Works out what's left, and asks for the "Time's up" popup while you're on Entertainment
     /// with nothing left. Today's numbers come straight from today's file, so it resets at midnight.
     fn update_limit(&mut self) {
-        let Some((cat, earn, ratio, every)) = self.config.limit().map(|(c, e, l)| (c, e, l.ratio, l.popup_every_secs)) else {
+        let Some((cat, earn, ratio, every)) = self.limit() else {
             self.fun = None;
             crate::server::set_pause(None);
             crate::nag::tick(None, 60);
@@ -736,6 +751,16 @@ impl App {
         });
         crate::nag::tick(text, every);
         self.fun = Some(b);
+    }
+
+    /// The fun limit in effect: the right-click menu switch wins; if it was never touched,
+    /// config.json decides (on when it has a "limit" block).
+    fn limit(&self) -> Option<(usize, usize, f64, u64)> {
+        match self.settings.fun_limit {
+            Some(false) => None,
+            Some(true) => self.config.limit().or_else(|| self.config.default_limit()),
+            None => self.config.limit(),
+        }
     }
 
     fn fill_icons_from_running(&mut self) -> bool {

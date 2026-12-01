@@ -1,5 +1,5 @@
 {
-  "_help": "Categories for the Screen Time Widget. Apps match by .exe name (Task Manager > Details tab shows it). Sites match by domain, and subdomains count too (youtube.com also matches m.youtube.com). Add a path to match only part of a site (play.google.com/console = Play Console, not the Play Store). idle_secs = stop counting after this many seconds with no keyboard/mouse input. count_while_video_plays = keep counting while a video plays, even with no input. goal = more/less: colours trend arrows (green when moving the right way). Anything not listed goes to 'other'. ignore = apps (exe) or sites (domain) never to track; their past time is hidden too. The widget reloads this file a few seconds after you save it.",
+  "_help": "Categories for the Screen Time Widget. Apps match by .exe name (Task Manager > Details tab shows it). Sites match by domain, and subdomains count too (youtube.com also matches m.youtube.com). Add a path to match only part of a site (play.google.com/console = Play Console, not the Play Store). idle_secs = stop counting after this many seconds with no keyboard/mouse input. count_while_video_plays = keep counting while a video plays, even with no input. goal = more/less: colours trend arrows (green when moving the right way). Anything not listed goes to 'other'. ignore = apps (exe) or sites (domain) never to track; their past time is hidden too. Optional extras (fun limit, per-Chrome-profile sites) are explained in the README. The widget reloads this file a few seconds after you save it.",
   "day_starts_at_hour": 0,
   "ignore": [],
   "categories": [
@@ -11,14 +11,21 @@
       "idle_secs": 120,
       "count_while_video_plays": true,
       "apps": [
-        { "name": "VS Code", "exe": "Code.exe" }
+        { "name": "VS Code", "exe": "Code.exe" },
+        { "name": "Word", "exe": "WINWORD.EXE" },
+        { "name": "Excel", "exe": "EXCEL.EXE" },
+        { "name": "PowerPoint", "exe": "POWERPNT.EXE" },
+        { "name": "Slack", "exe": "slack.exe" }
       ],
       "sites": [
         { "name": "GitHub", "domain": "github.com" },
         { "name": "Stack Overflow", "domain": "stackoverflow.com" },
         { "name": "Figma", "domain": "figma.com" },
         { "name": "Claude", "domain": "claude.ai" },
-        { "name": "ChatGPT", "domain": "chatgpt.com" }
+        { "name": "ChatGPT", "domain": "chatgpt.com" },
+        { "name": "Notion", "domain": "notion.so" },
+        { "name": "Google Docs", "domain": "docs.google.com" },
+        { "name": "Slack", "domain": "app.slack.com" }
       ]
     },
     {
@@ -32,7 +39,11 @@
       "sites": [
         { "name": "YouTube", "domain": "youtube.com" },
         { "name": "Netflix", "domain": "netflix.com" },
+        { "name": "Twitch", "domain": "twitch.tv" },
         { "name": "Reddit", "domain": "reddit.com" },
+        { "name": "Instagram", "domain": "instagram.com" },
+        { "name": "TikTok", "domain": "tiktok.com" },
+        { "name": "Facebook", "domain": "facebook.com" },
         { "name": "X", "domain": "x.com" }
       ]
     }

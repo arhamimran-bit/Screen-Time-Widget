@@ -288,11 +288,20 @@ impl Config {
         self.accounts.iter().find(|a| a.email.trim().eq_ignore_ascii_case(email)).map(|a| a.color.as_str())
     }
 
-    /// The limit, if it's on: (limited category, earning category, rule).
-    pub fn limit(&self) -> Option<(usize, usize, &Limit)> {
+    /// The limit from config.json, if it has one:
+    /// (limited category, earning category, ratio, popup every N seconds).
+    pub fn limit(&self) -> Option<(usize, usize, f64, u64)> {
         let l = self.limit.as_ref()?;
         let find = |name: &str| self.categories.iter().position(|c| c.name.trim().eq_ignore_ascii_case(name.trim()));
-        Some((find(&l.category)?, find(&l.earned_by)?, l)).filter(|(_, _, l)| l.ratio >= 0.0)
+        Some((find(&l.category)?, find(&l.earned_by)?, l.ratio, l.popup_every_secs)).filter(|l| l.2 > 0.0)
+    }
+
+    /// The limit to use when it's switched on from the menu but config.json has none:
+    /// the "less is better" category (Entertainment) earns half of Work.
+    pub fn default_limit(&self) -> Option<(usize, usize, f64, u64)> {
+        let fun = self.categories.iter().position(|c| c.goal.trim().eq_ignore_ascii_case("less"))?;
+        let work = self.focus_cat();
+        (fun != work && work < self.categories.len()).then_some((fun, work, 0.5, default_popup_every()))
     }
 }
 

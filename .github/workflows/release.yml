@@ -1,0 +1,52 @@
+# Builds the downloadable zip and publishes a GitHub Release whenever a version tag is pushed:
+#   git tag v1.0.0 && git push origin v1.0.0
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: cargo test
+
+      - name: Build
+        # STW_DOWNLOAD_BUILD makes the exe keep its data in %LOCALAPPDATA%\ScreenTimeWidget
+        # (a build from source keeps it in the project's data folder instead).
+        env:
+          STW_DOWNLOAD_BUILD: "1"
+        run: cargo build --release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "dist/ScreenTimeWidget"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target/release/ScreenTimeWidget.exe $dir
+          Copy-Item -Recurse extension "$dir/extension"
+          Copy-Item docs/INSTALL.txt $dir
+          Compress-Archive -Path $dir -DestinationPath ScreenTimeWidget.zip
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          **Download ``ScreenTimeWidget.zip`` below** (Windows 10/11 only).
+
+          1. Unzip it into a folder you'll keep (e.g. Documents), not Downloads.
+          2. Run ``ScreenTimeWidget.exe``. If Windows says "Windows protected your PC", click **More info → Run anyway** (the app isn't code-signed).
+          3. Optional, for website tracking: install the Chrome extension, steps in ``INSTALL.txt``.
+
+          Full guide: https://github.com/${{ github.repository }}#readme
+          "@
+          gh release create "${{ github.ref_name }}" ScreenTimeWidget.zip --title "Screen Time Widget ${{ github.ref_name }}" --notes $notes

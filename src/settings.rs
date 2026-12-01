@@ -17,6 +17,10 @@ pub struct Settings {
     /// Which view the widget shows: today, last 7 days (default) or last 30 days.
     #[serde(default)]
     pub period: Period,
+    /// "Fun limit" from the right-click menu. None = never touched: follow config.json
+    /// (on if it has a "limit" block). Some(true/false) = switched on/off from the menu.
+    #[serde(default)]
+    pub fun_limit: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq)]

@@ -9,15 +9,25 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-/// Where config, settings and daily data live: the `data` folder inside the project
-/// (the path is baked in at build time), so the user can browse it from VS Code.
+/// Where config, settings and daily data live:
+/// - built from source: the `data` folder inside the project (the path is baked in at build
+///   time), so you can browse it next to the code;
+/// - the downloadable exe (GitHub builds it with `STW_DOWNLOAD_BUILD` set): the normal per-user
+///   app-data folder, `%LOCALAPPDATA%\ScreenTimeWidget`.
 /// Set the `STW_DATA_DIR` environment variable to use another folder (for testing with fake data).
 pub fn app_dir() -> PathBuf {
-    let dir = std::env::var_os("STW_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("data"));
+    let dir = std::env::var_os("STW_DATA_DIR").map(PathBuf::from).unwrap_or_else(default_dir);
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+fn default_dir() -> PathBuf {
+    if option_env!("STW_DOWNLOAD_BUILD").is_some() {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(local).join("ScreenTimeWidget");
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("data")
 }
 
 /// Write via a temp file + rename, so a crash mid-write never leaves a half-written file.

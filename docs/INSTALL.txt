@@ -1,0 +1,52 @@
+SCREEN TIME WIDGET - HOW TO INSTALL (Windows 10/11)
+=====================================================
+
+1. KEEP THIS FOLDER
+   Move this whole folder somewhere you'll keep it, for example Documents.
+   (Not Downloads: the widget and the Chrome extension run from here.)
+
+2. START THE WIDGET
+   Double-click ScreenTimeWidget.exe. It appears in the top-right corner of your screen.
+   If Windows says "Windows protected your PC": click "More info", then "Run anyway".
+   (This shows for apps that aren't code-signed. The app is open source.)
+
+3. MAKE IT START WITH WINDOWS
+   Right-click the widget and tick "Start with Windows".
+
+4. OPTIONAL: TRACK WEBSITES IN CHROME
+   Without this, all browser time shows as "Google Chrome".
+   a. In Chrome, open the address:  chrome://extensions
+   b. Turn on "Developer mode" (switch at the top right).
+   c. Click "Load unpacked" and choose the "extension" folder inside this folder.
+   d. Using several Chrome profiles? Do a-c in each profile.
+   The extension only talks to the widget on your own computer (127.0.0.1).
+
+USING IT
+- Drag the widget to move it. Click Today / 7D / 30D to switch views.
+- Click a category (Work, Entertainment, Other) to see every app and site in it.
+- Right-click the widget for: Always on top, Lock position, Start with Windows,
+  Fun limit, Edit categories, Open data folder, Help, Exit.
+
+ADD OR MOVE APPS AND WEBSITES
+- Right-click the widget > "Edit categories (config.json)". It opens in Notepad.
+- Add a website:  { "name": "Notion", "domain": "notion.so" },
+- Add an app:     { "name": "Discord", "exe": "Discord.exe" },
+  (The .exe name is in Task Manager > Details.)
+- Save the file. The widget updates within a few seconds.
+- Mind the commas: every line in a list ends with a comma, except the last one.
+
+FUN LIMIT (optional)
+Right-click > "Fun limit". Entertainment time is then limited to half of your
+Work time today (1 hour of work earns 30 minutes of fun). The widget shows how
+much is left. When it runs out, a "Time's up" popup appears every minute while
+you're on Entertainment, and videos on that site are paused. Resets at midnight.
+
+YOUR DATA
+Everything stays on your computer, in %LOCALAPPDATA%\ScreenTimeWidget
+(right-click > "Open data folder"). Nothing is uploaded anywhere.
+
+UNINSTALL
+Right-click > untick "Start with Windows", then Exit. Delete this folder, and the
+data folder if you want your history gone too.
+
+Help and source code: https://github.com/arhamimran-bit/Screen-Time-Widget
