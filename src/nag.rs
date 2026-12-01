@@ -5,6 +5,8 @@
 //! on Entertainment with no earned time left, the popup appears in the middle of your screen,
 //! jumps in front of everything and takes the keyboard. Dismiss it and it comes back after
 //! `popup_every_secs` (60s) if you're still on Entertainment. On purpose there's no snooze.
+//! (Pausing the video is separate: the widget tells the Chrome extension via `server::set_pause`.
+//! Taking focus makes Chrome report in straight away, so the pause is instant.)
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -15,6 +17,7 @@ use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -23,30 +26,26 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::ui::{self, Gfx};
 
-const W: f32 = 360.0;
-const H: f32 = 168.0;
-const PAD: f32 = 24.0;
-const BTN_W: f32 = 132.0;
-const BTN_H: f32 = 34.0;
+const W: f32 = 320.0;
+const H: f32 = 136.0;
+const PAD: f32 = 22.0;
+const BTN_W: f32 = 84.0;
+const BTN_H: f32 = 32.0;
 const CLASS: windows::core::PCWSTR = w!("ScreenTimeWidgetNag");
 
-/// What the popup says. Rebuilt every tick while it's open, so the numbers stay live.
+/// How the popup looks: the limited category's icon and colour, and the earning category's
+/// colour for the button. Deliberately just one line of text.
 pub struct NagText {
     pub icon: String,
     /// The limited category's colour (Entertainment orange).
     pub color: D2D1_COLOR_F,
     /// The earning category's colour (Work blue), used for the button.
     pub button_color: D2D1_COLOR_F,
-    pub sub: String,
-    pub body: String,
-    pub foot: String,
 }
 
 struct Fonts {
     title: IDWriteTextFormat,
-    sub: IDWriteTextFormat,
-    body: IDWriteTextFormat,
-    foot: IDWriteTextFormat,
+    line: IDWriteTextFormat,
     button: IDWriteTextFormat,
     icon: IDWriteTextFormat,
 }
@@ -181,22 +180,18 @@ impl Nag {
         g.rt.BeginDraw();
         g.rt.Clear(Some(&ui::BG));
 
-        // Category badge, title, and how much was used.
+        // Category badge, "Time's up", one line.
         ui::round(g, PAD, PAD, PAD + 40.0, PAD + 40.0, 10.0, t.color);
         ui::text(g, &t.icon, &f.icon, PAD, PAD, PAD + 40.0, PAD + 40.0, ui::WHITE);
         let tx = PAD + 54.0;
         ui::text(g, "Time's up", &f.title, tx, PAD - 3.0, W - PAD, PAD + 22.0, ui::TEXT);
-        ui::text(g, &t.sub, &f.sub, tx, PAD + 22.0, W - PAD, PAD + 42.0, ui::SUB);
+        ui::text(g, "Work more to get more fun time.", &f.line, tx, PAD + 21.0, W - PAD, PAD + 41.0, ui::SUB);
 
-        // What to do about it.
-        ui::text(g, &t.body, &f.body, PAD, 82.0, W - PAD, 104.0, ui::TEXT2);
+        // "OK" button.
         let (bl, bt) = (W - PAD - BTN_W, H - PAD - BTN_H);
-        ui::text(g, &t.foot, &f.foot, PAD, bt, bl - 8.0, H - PAD, ui::SUB);
-
-        // "Back to work" button.
         let col = if self.hover { lighten(t.button_color) } else { t.button_color };
         ui::round(g, bl, bt, W - PAD, H - PAD, 8.0, col);
-        ui::text(g, "Back to work", &f.button, bl, bt, W - PAD, H - PAD, ui::WHITE);
+        ui::text(g, "OK", &f.button, bl, bt, W - PAD, H - PAD, ui::WHITE);
 
         g.rt.EndDraw(None, None)
     }
@@ -245,6 +240,9 @@ unsafe fn open() {
     });
     let _ = ShowWindow(hwnd, SW_SHOW);
     force_foreground(hwnd);
+    // The same sound Windows plays when the battery is low (whatever your sound scheme says),
+    // so it's just as hard to ignore. ASYNC: it plays in the background while we carry on.
+    let _ = PlaySoundW(w!("LowBatteryAlarm"), HMODULE::default(), SND_ALIAS | SND_ASYNC);
 }
 
 /// Windows normally stops a background app from taking focus. Briefly joining the input of the
@@ -325,9 +323,7 @@ unsafe fn create_fonts(dw: &IDWriteFactory) -> Result<Fonts> {
     let semi = DWRITE_FONT_WEIGHT_SEMI_BOLD;
     Ok(Fonts {
         title: ui::font(dw, display, 20.0, semi, lead, true)?,
-        sub: ui::font(dw, text, 12.0, reg, lead, true)?,
-        body: ui::font(dw, text, 14.0, reg, lead, true)?,
-        foot: ui::font(dw, text, 11.5, reg, lead, true)?,
+        line: ui::font(dw, text, 13.0, reg, lead, true)?,
         button: ui::font(dw, text, 13.0, semi, center, false)?,
         icon: ui::font(dw, w!("Segoe Fluent Icons"), 18.0, reg, center, false)?,
     })

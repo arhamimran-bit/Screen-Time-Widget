@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Screen Time Widget Bridge",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Tells your local Screen Time Widget which website is open, whether a video is playing or a call is using the mic, which account the Chrome profile uses, and each site's logo. Only talks to 127.0.0.1 (your own laptop).",
   "permissions": ["tabs", "alarms", "storage", "favicon", "identity", "identity.email"],
   "host_permissions": ["http://127.0.0.1:47613/*"],

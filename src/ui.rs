@@ -186,6 +186,8 @@ struct ItemView {
     name: String,
     key: String,
     secs: u64,
+    /// Chrome account colour, drawn as a small dot on the logo (per-account rows in Other).
+    badge: Option<D2D1_COLOR_F>,
 }
 
 struct CatView {
@@ -699,6 +701,7 @@ impl App {
     fn update_limit(&mut self) {
         let Some((cat, earn, ratio, every)) = self.config.limit().map(|(c, e, l)| (c, e, l.ratio, l.popup_every_secs)) else {
             self.fun = None;
+            crate::server::set_pause(None);
             crate::nag::tick(None, 60);
             return;
         };
@@ -714,23 +717,21 @@ impl App {
             }
         }
         let b = Budget { cat, allowed: (earned as f64 * ratio) as u64, used };
-        let on_fun = self.current.as_ref().is_some_and(|a| a.counting && a.cat == cat);
-        let text = (on_fun && b.used >= b.allowed).then(|| {
+        let on_fun = self.current.as_ref().filter(|a| a.counting && a.cat == cat);
+        let over = on_fun.filter(|_| b.used >= b.allowed);
+        // Over the limit on a website: ask the Chrome extension to pause its videos. Stays on
+        // while you're there, so pressing play again gets paused straight away.
+        crate::server::set_pause(over.and_then(|a| {
+            let (key, account) = config::split_account(&a.key);
+            let host = key.strip_prefix("site:")?.split('/').next()?;
+            Some((host.to_string(), account.map(str::to_string)))
+        }));
+        let text = over.map(|_| {
             let (fun, work) = (self.config.cat(cat), self.config.cat(earn));
-            let over = b.used - b.allowed;
-            // Work needed to clear what you're over by, plus earn 10 more minutes.
-            let need = ((over + 600) as f64 / ratio).ceil() as u64;
             crate::nag::NagText {
                 icon: fun.icon.clone(),
                 color: parse_color(&fun.color),
                 button_color: parse_color(&work.color),
-                sub: if b.allowed == 0 {
-                    format!("No {} earned yet today", fun.name.to_lowercase())
-                } else {
-                    format!("{} of {} {} used today", util::fmt_dur(b.used), util::fmt_dur(b.allowed), fun.name.to_lowercase())
-                },
-                body: format!("Work {} to earn 10m more.", util::fmt_dur(need)),
-                foot: format!("1h of {} = {}", work.name.to_lowercase(), util::fmt_dur((3600.0 * ratio) as u64)),
             }
         });
         crate::nag::tick(text, every);
@@ -980,13 +981,15 @@ impl App {
         self.ensure_loaded(prev_start, prev_len);
         self.ensure_loaded(start, len);
 
-        let mut rules: HashMap<String, (usize, Option<String>)> = HashMap::new();
-        let mut rule = |key: &str, cfg: &Config| -> (usize, Option<String>) {
+        // key -> (category, display name, account it came from if that sent it to Other)
+        type RuleView = (usize, Option<String>, Option<String>);
+        let mut rules: HashMap<String, RuleView> = HashMap::new();
+        let mut rule = |key: &str, cfg: &Config| -> RuleView {
             rules
                 .entry(key.to_string())
                 .or_insert_with(|| {
                     let r = cfg.rule_for(key);
-                    (r.cat, r.name)
+                    (r.cat, r.name, r.account)
                 })
                 .clone()
         };
@@ -1003,8 +1006,9 @@ impl App {
             })
             .collect();
         let mut slot_sum = vec![vec![0u64; n]; 24];
-        // display name -> (seconds, key of its biggest entry, that entry's seconds)
-        let mut merged: Vec<HashMap<String, (u64, String, u64)>> = (0..n).map(|_| HashMap::new()).collect();
+        // (display name, account) -> (seconds, key of its biggest entry, that entry's seconds).
+        // The account splits e.g. YouTube in Other into one row per Chrome profile.
+        let mut merged: Vec<HashMap<(String, Option<String>), (u64, String, u64)>> = (0..n).map(|_| HashMap::new()).collect();
         let mut total = 0u64;
 
         for i in 0..len {
@@ -1013,10 +1017,10 @@ impl App {
                 if self.config.is_ignored(key) {
                     continue;
                 }
-                let (cat, name) = rule(key, &self.config);
+                let (cat, name, account) = rule(key, &self.config);
                 total += it.secs;
                 cats[cat].secs += it.secs;
-                let e = merged[cat].entry(name.unwrap_or_else(|| it.name.clone())).or_insert((0, key.clone(), 0));
+                let e = merged[cat].entry((name.unwrap_or_else(|| it.name.clone()), account)).or_insert((0, key.clone(), 0));
                 e.0 += it.secs;
                 if it.secs > e.2 {
                     e.1 = key.clone();
@@ -1039,7 +1043,7 @@ impl App {
                 if self.config.is_ignored(key) {
                     continue;
                 }
-                let (cat, _) = rule(key, &self.config);
+                let (cat, _, _) = rule(key, &self.config);
                 prev_cat[cat] += if period == Period::Day {
                     let before: u64 = it.hours.iter().take(now_slot).map(|&s| s as u64).sum();
                     before + it.hours.get(now_slot).map_or(0, |&s| s as u64 * now_min as u64 / 60)
@@ -1062,12 +1066,16 @@ impl App {
             if prev_div >= min_prev_days {
                 c.trend = Some(c.secs as i64 - (prev_cat[i] / prev_div) as i64);
             }
+            let config = &self.config;
             c.items = m
                 .into_iter()
-                .map(|(name, (secs, key, _))| ItemView { name, key, secs: secs / div })
+                .map(|((name, account), (secs, key, _))| {
+                    let badge = account.map(|a| config.account_color(&a).map_or(SUB, parse_color));
+                    ItemView { name, key, secs: secs / div, badge }
+                })
                 .filter(|it| it.secs >= 1)
                 .collect();
-            c.items.sort_by(|a, b| b.secs.cmp(&a.secs).then_with(|| a.name.cmp(&b.name)));
+            c.items.sort_by(|a, b| b.secs.cmp(&a.secs).then_with(|| a.name.cmp(&b.name)).then_with(|| a.key.cmp(&b.key)));
         }
         let slots: Vec<Vec<u32>> = slot_sum.iter().map(|row| row.iter().map(|&s| (s / div) as u32).collect()).collect();
 
@@ -1337,6 +1345,15 @@ impl App {
                     round(g, ir.left, ir.top, ir.right, ir.bottom, 5.0, alpha(c.color, 0.22));
                     let letter: String = it.name.chars().next().map(|ch| ch.to_uppercase().collect()).unwrap_or_default();
                     text(g, &letter, &f.letter, ir.left, ir.top, ir.right, ir.bottom, c.color);
+                }
+            }
+            // Which Chrome account this row is from: a small dot on the logo's bottom-right,
+            // with a ring in the panel colour so it stands out from the logo.
+            if let Some(col) = it.badge {
+                for (r, c) in [(4.75, PANEL), (3.25, col)] {
+                    g.brush.SetColor(&c);
+                    let centre = D2D_POINT_2F { x: ir.right - 1.0, y: ir.bottom - 1.0 };
+                    g.rt.FillEllipse(&D2D1_ELLIPSE { point: centre, radiusX: r, radiusY: r }, &g.brush);
                 }
             }
             let nx = bl + ICON + 9.0;

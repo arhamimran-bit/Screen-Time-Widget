@@ -65,6 +65,19 @@ async function sendIcon(tab) {
   }
 }
 
+// Pause videos in every tab of this site that's playing (asked by the widget).
+async function pauseSite(site) {
+  try {
+    const media = await getFlags('media');
+    for (const t of await chrome.tabs.query({})) {
+      const host = hostOf(t.url || '');
+      const onSite = host && (host === site || host.endsWith('.' + site));
+      const playing = t.audible || Object.values(media[t.id] || {}).some(Boolean);
+      if (onSite && playing) chrome.tabs.sendMessage(t.id, { type: 'pause' }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
 async function report() {
   let url = '';
   let playing = false;
@@ -112,8 +125,12 @@ async function report() {
       headers: { 'Content-Type': 'application/json', 'X-STW': '1' },
       body: JSON.stringify({ id: await profileId(), account: await account(), url, playing, focused, call_url, media_url }),
     });
-    // The widget says when it's missing this site's logo.
-    if (tab && (await res.text()) === 'need_icon') sendIcon(tab);
+    // The widget answers with words: "need_icon" = it's missing this site's logo,
+    // "pause:youtube.com" = you're over your fun limit, so pause that site's videos.
+    const words = (await res.text()).split(/\s+/);
+    if (tab && words.includes('need_icon')) sendIcon(tab);
+    const pause = words.find((w) => w.startsWith('pause:'));
+    if (pause) pauseSite(pause.slice(6));
   } catch (_) {
     // Widget isn't running. That's fine.
   }

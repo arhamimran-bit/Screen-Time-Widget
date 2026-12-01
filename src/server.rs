@@ -77,6 +77,28 @@ pub fn media_url() -> Option<(String, Option<String>)> {
         .map(|(s, _)| (s.media_url.clone(), s.account.clone()))
 }
 
+/// While you're over the fun limit and on it: the site whose videos must be paused, and the
+/// Chrome account it's open in (None = any profile). Set every second by the widget.
+static PAUSE: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+
+pub fn set_pause(target: Option<(String, Option<String>)>) {
+    if let Ok(mut p) = PAUSE.lock() {
+        *p = target;
+    }
+}
+
+/// "pause:youtube.com" if this profile has the site we want paused.
+fn pause_word(account: Option<&str>) -> Option<String> {
+    let p = PAUSE.lock().ok()?;
+    let (host, want) = p.as_ref()?;
+    let ok = match (want, account) {
+        (Some(w), Some(a)) => w.eq_ignore_ascii_case(a),
+        (Some(_), None) => false,
+        (None, _) => true,
+    };
+    ok.then(|| format!("pause:{host}"))
+}
+
 fn store(state: BrowserState) {
     let Ok(mut list) = PROFILES.lock() else { return };
     let now = Instant::now();
@@ -165,9 +187,16 @@ fn handle(mut s: TcpStream) -> std::io::Result<()> {
         // or failed logo fixes itself on the next visit.
         let need_icon = crate::util::host_of(&state.url)
             .is_some_and(|h| icons::valid_domain(&h) && !icons::site_icon_path(&h).exists());
-        store(state);
+        // The reply is a list of words: "need_icon" (send me this site's logo) and/or
+        // "pause:youtube.com" (you're over the fun limit: pause that site's videos).
+        let mut words: Vec<String> = Vec::new();
         if need_icon {
-            return respond(&mut s, "200 OK", "need_icon");
+            words.push("need_icon".into());
+        }
+        words.extend(pause_word(state.account.as_deref()));
+        store(state);
+        if !words.is_empty() {
+            return respond(&mut s, "200 OK", &words.join(" "));
         }
     }
     respond(&mut s, "200 OK", "ok")
@@ -179,4 +208,21 @@ fn respond(s: &mut TcpStream, status: &str, body: &str) -> std::io::Result<()> {
         "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_only_reaches_the_right_profile() {
+        set_pause(Some(("youtube.com".into(), Some("fun@x.com".into()))));
+        assert_eq!(pause_word(Some("Fun@x.com")).as_deref(), Some("pause:youtube.com"));
+        assert_eq!(pause_word(Some("main@x.com")), None);
+        assert_eq!(pause_word(None), None); // old extension: can't tell, don't pause
+        set_pause(Some(("diep.io".into(), None))); // a site with no account rule: any profile
+        assert_eq!(pause_word(Some("main@x.com")).as_deref(), Some("pause:diep.io"));
+        set_pause(None);
+        assert_eq!(pause_word(Some("fun@x.com")), None);
+    }
 }

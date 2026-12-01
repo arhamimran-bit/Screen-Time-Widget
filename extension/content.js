@@ -37,6 +37,13 @@
     }
   });
 
+  // From background.js when you're over your fun limit: pause every video/audio on this page.
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === 'pause') {
+      for (const m of document.querySelectorAll('video, audio')) m.pause();
+    }
+  });
+
   addEventListener('pagehide', () => {
     if (last) {
       last = false;

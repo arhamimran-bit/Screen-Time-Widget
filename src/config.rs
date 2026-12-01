@@ -22,8 +22,23 @@ pub struct Config {
     /// Optional "earn your fun" rule. Missing = off.
     #[serde(default)]
     pub limit: Option<Limit>,
+    /// Chrome profiles' accounts, each with a colour. Sites tied to an account (see
+    /// `SiteRule::account`) that land in Other get one row per account, with this colour as a
+    /// small dot on the logo (e.g. YouTube in the work profile vs the main profile).
+    #[serde(default)]
+    pub accounts: Vec<Account>,
     pub categories: Vec<Category>,
     pub other: Category,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct Account {
+    pub email: String,
+    /// Just a label for you ("work", "fun"); the widget only uses the colour.
+    #[serde(default)]
+    #[allow(dead_code)]
+    pub name: String,
+    pub color: String,
 }
 
 /// "Entertainment may be at most `ratio` x today's Work." Over the limit, while you're actually
@@ -110,6 +125,10 @@ pub struct Rule {
     pub idle_secs: u64,
     /// Keep counting with no input while a video plays.
     pub video: bool,
+    /// Set when this site went to Other because it was used in a different Chrome account
+    /// than its rule's (e.g. YouTube in the work profile). The breakdown keeps one row per
+    /// account and marks it with that account's colour.
+    pub account: Option<String>,
 }
 
 /// "/console/u/1" is inside rule path "/console"; "/consoles" is not. Empty rule path = whole site.
@@ -201,6 +220,7 @@ impl Config {
                         name: Some(a.name.clone()),
                         idle_secs: a.idle_secs.unwrap_or(c.idle_secs),
                         video: a.count_while_video_plays.unwrap_or(c.count_while_video_plays),
+                        account: None,
                     };
                 }
             }
@@ -236,7 +256,8 @@ impl Config {
                 }
             }
             if best.is_none() && other_name.is_some() {
-                return Rule { name: other_name, ..self.other_rule() };
+                let account = account.filter(|a| !a.is_empty()).map(str::to_string);
+                return Rule { name: other_name, account, ..self.other_rule() };
             }
             if let Some((i, s, _)) = best {
                 let c = &self.categories[i];
@@ -245,6 +266,7 @@ impl Config {
                     name: Some(s.name.clone()),
                     idle_secs: s.idle_secs.unwrap_or(c.idle_secs),
                     video: s.count_while_video_plays.unwrap_or(c.count_while_video_plays),
+                    account: None,
                 };
             }
         }
@@ -257,7 +279,13 @@ impl Config {
             name: None,
             idle_secs: self.other.idle_secs,
             video: self.other.count_while_video_plays,
+            account: None,
         }
+    }
+
+    /// Colour of a Chrome account's dot, from `accounts` (None = not listed).
+    pub fn account_color(&self, email: &str) -> Option<&str> {
+        self.accounts.iter().find(|a| a.email.trim().eq_ignore_ascii_case(email)).map(|a| a.color.as_str())
     }
 
     /// The limit, if it's on: (limited category, earning category, rule).
@@ -301,8 +329,10 @@ mod tests {
         // Categories.
         assert_eq!(c.rule_for("site:youtube.com#fun@x.com").cat, 1);
         let other = c.rule_for("site:youtube.com#main@x.com");
-        assert_eq!((other.cat, other.name.as_deref()), (2, Some("YouTube")));
-        assert_eq!(c.rule_for("site:youtube.com#").cat, 2); // profile not signed in
+        assert_eq!((other.cat, other.name.as_deref(), other.account.as_deref()), (2, Some("YouTube"), Some("main@x.com")));
+        assert_eq!(c.rule_for("site:youtube.com#fun@x.com").account, None); // its own account: no dot
+        let not_signed_in = c.rule_for("site:youtube.com#");
+        assert_eq!((not_signed_in.cat, not_signed_in.account), (2, None));
         assert_eq!(c.rule_for("site:youtube.com").cat, 1); // old data, before accounts
         assert_eq!(c.rule_for("site:claude.ai").cat, 0);
     }
