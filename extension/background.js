@@ -93,8 +93,8 @@ async function report() {
       playing = Object.values(frames).some(Boolean) || !!tab.audible;
     }
   } catch (_) {}
-  // A tab in any window that's using the microphone (a Meet/Zoom-web call). The widget uses it
-  // while Windows confirms Chrome holds the mic, so the call gets the time on any screen.
+  // A tab in any window that's in a call (Meet/Zoom web: a live mic, or a connected call
+  // receiving audio, see mic.js). The call then gets the time on any screen, even muted.
   let call_url = '';
   try {
     const mic = await getFlags('mic');
@@ -136,9 +136,23 @@ async function report() {
   }
 }
 
-// From content.js: {type:'media', playing} (video/audio) or {type:'mic', on} (call).
+// From content.js: {type:'media', playing} (video/audio), {type:'mic', on} (call), or
+// {type:'reset'} (a new page loaded in the tab: clear what its old page said).
 chrome.runtime.onMessage.addListener((msg, sender) => {
-  if ((msg?.type !== 'media' && msg?.type !== 'mic') || !sender.tab) return;
+  if (!sender.tab) return;
+  if (msg?.type === 'reset') {
+    (async () => {
+      for (const name of ['media', 'mic']) {
+        const flags = await getFlags(name);
+        if (flags[sender.tab.id]) {
+          delete flags[sender.tab.id];
+          await chrome.storage.session.set({ [name]: flags });
+        }
+      }
+    })();
+    return;
+  }
+  if (msg?.type !== 'media' && msg?.type !== 'mic') return;
   (async () => {
     const name = msg.type;
     const flags = await getFlags(name);

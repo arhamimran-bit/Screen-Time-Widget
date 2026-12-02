@@ -183,7 +183,6 @@ impl Config {
         })
     }
 
-    /// Is this "app:x.exe" / "site:host[/path]" key on the ignore list?
     /// Can the fun limit stop this by pausing it? Only a website that counts while its video
     /// plays (YouTube). Games (sites that only count while you press keys, like diep.io) and
     /// desktop apps can't be paused, so the "Time's up" popup comes back much sooner for them.
@@ -191,6 +190,7 @@ impl Config {
         key.starts_with("site:") && self.rule_for(key).video
     }
 
+    /// Is this "app:x.exe" / "site:host[/path]" key on the ignore list?
     pub fn is_ignored(&self, key: &str) -> bool {
         if self.ignore.is_empty() {
             return false;

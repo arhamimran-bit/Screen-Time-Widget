@@ -1,5 +1,5 @@
 // Runs inside every web page. Its only jobs: notice when a <video>/<audio> starts or stops
-// playing, and relay mic on/off from mic.js, and tell background.js.
+// playing, and relay "in a call: yes/no" from mic.js, and tell background.js.
 // It never reads or sends page content.
 (() => {
   let last = null;
@@ -14,6 +14,11 @@
       // Extension was reloaded; this old script can't talk to it anymore.
     }
   };
+
+  // A fresh page in this tab: forget what the tab's previous page said (playing, in a call).
+  // Normally a page says "stopped" when it closes, but a crashed page never does, and without
+  // this its old "in a call" could stick to the tab even after a reload.
+  if (window === window.top) send({ type: 'reset' });
 
   // While something plays, check in every 3s. Without this, a video that just keeps playing
   // never makes Chrome talk to the widget, so a "pause" for the fun limit could never arrive.

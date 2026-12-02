@@ -76,6 +76,8 @@ The extension is plain JS:
 
 It's like calling your own API, except the "server" is a few lines in `server.rs`, listening only on your own laptop.
 
+**Calls in a tab** (`mic.js`). To give a Google Meet call the time while you click around on another screen, the widget has to know a tab is in a call. `mic.js` runs inside the page itself and notices two things: the page getting a live microphone (`getUserMedia`), or a WebRTC connection (the technology browser calls use) that's connected and receiving someone's audio. The second one is why a muted call, or just listening to a class with your mic off, still counts. It only ever reports "in a call: yes/no", never any audio. Desktop apps (Zoom, Discord) are spotted differently: Windows keeps a record of which apps are using the microphone right now (`calls.rs`).
+
 Each Chrome profile also sends the Google account it's signed in with (`chrome.identity`). That's how "YouTube counts as Entertainment only in the fun profile" works: for sites with an `account` rule, the time is saved under a key with the account attached (`site:youtube.com#you@gmail.com`), and the config decides at draw time which category that key belongs to.
 
 ## 4. Drawing (`ui.rs`)

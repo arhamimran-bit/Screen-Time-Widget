@@ -43,7 +43,7 @@ pub struct Activity {
     /// Full exe path for apps (used to pull out the app's logo).
     pub exe_path: Option<String>,
     pub pid: u32,
-    /// true = counted because a call is using the microphone (see calls.rs).
+    /// true = counted because you're in a call (calls.rs; Chrome tabs: extension/mic.js).
     pub call: bool,
 }
 
@@ -75,7 +75,12 @@ pub fn detect(config: &Config, names: &mut HashMap<String, String>) -> Option<Ac
     }
 
     // During a call, the call wins, whichever window or screen you're clicking on.
-    let calls = calls::active();
+    let mut calls = calls::active();
+    // A call in a Chrome tab (Meet...) counts even if Windows doesn't see Chrome using the mic:
+    // muted, mic off, or just listening. The extension spots it (see extension/mic.js).
+    if !calls.iter().any(|c| c.exe == "chrome.exe") && server::call_url().is_some() {
+        calls.extend(calls::running("chrome.exe"));
+    }
     if !calls.is_empty() {
         let c = calls.iter().find(|c| Some(&c.exe) == fg_exe.as_ref()).unwrap_or(&calls[0]);
         if let Some(a) = call_activity(config, names, c) {
@@ -156,7 +161,7 @@ fn playing_in_background(config: &Config, names: &mut HashMap<String, String>) -
 }
 
 /// The time goes to the call app: Zoom, Discord... or, for a call in Chrome, the site of the tab
-/// that holds the microphone (e.g. meet.google.com, reported by the extension).
+/// that's in the call (e.g. meet.google.com, reported by the extension).
 /// Always counting: you're in the call even when just listening.
 fn call_activity(config: &Config, names: &mut HashMap<String, String>, c: &calls::CallApp) -> Option<Activity> {
     let mut key = format!("app:{}", c.exe);

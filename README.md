@@ -62,7 +62,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 | **Peak hours** | "Work peaks 8pm–11pm": the 3-hour window when you do the most of it (in Today view: based on your last 7 days). |
 | **Trends** | Each category shows ▲/▼ and by how much: Today vs your average over the last 7 days *up to the same time of day*, 7D/30D vs the previous 7/30 days. Green when it moves the way you want (more Work, less Entertainment). Appears once there's a week of history (two weeks for 30D). |
 | **Smart idle detection** | Stops counting 2 minutes after you walk away, but keeps counting while a video plays (any Chrome tab, or any app playing sound). The desktop, taskbar, Start menu and desktop widgets count as "Not tracking", unless a video is still playing on another screen. |
-| **Calls win** | In a call on one screen and clicking around on the other? While an app is using the microphone (Zoom, Discord, Google Meet…, even muted), the time goes to the call. |
+| **Calls win** | In a call on one screen and clicking around on the other? While you're in a call, the time goes to the call: an app using the microphone (Zoom, Discord…), or a call in a Chrome tab (Google Meet, Zoom web…), even muted or just listening to a class. |
 | **Fun limit** *(optional)* | Entertainment can use at most half of today's Work: 1 hour of work earns 30 minutes of fun. A small pill shows what's left ("34m left"). When it runs out, a *Time's up* popup (with an alert sound) appears every minute while you're on Entertainment, and videos on that site are paused. Games and apps can't be paused, so for them the popup comes back 3 seconds after you close it and keeps taking the keyboard: no playing on. (A browser game counts as a game when it has `"count_while_video_plays": false`, see below.) Resets at midnight. |
 | **Per-profile sites** *(optional, advanced)* | With several Chrome profiles, a site can count in a category only in one of them, e.g. YouTube is Entertainment in your *fun* profile but Other in your study profile. Each profile's rows in Other get a small coloured dot. |
 
@@ -155,7 +155,7 @@ src/
   nag.rs        the "Time's up" popup for the fun limit
   theme.rs      the color themes in the right-click menu
   tracker.rs    which app/site is in front, idle detection
-  calls.rs      which apps are using the microphone
+  calls.rs      which apps are in a call (using the microphone)
   config.rs     categories and matching rules
   storage.rs    one JSON file per day
   icons.rs      app logos (Windows shell) and site favicons

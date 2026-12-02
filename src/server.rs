@@ -46,23 +46,30 @@ fn yes() -> bool {
 
 /// One entry per Chrome profile: (state, when it was reported).
 static PROFILES: Mutex<Vec<(BrowserState, Instant)>> = Mutex::new(Vec::new());
+/// When each Chrome profile (by id) last said its window was focused.
+static LAST_FOCUSED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 
-/// State of the Chrome profile whose window is focused (falls back to the latest report).
+/// State of the Chrome profile whose window is focused. Right after you click from the desktop
+/// into Chrome, no profile may have said so yet: then the one that was focused most recently
+/// (not just any profile's latest 30-second check-in, which could be another profile's new tab).
 pub fn browser() -> Option<BrowserState> {
     let list = PROFILES.lock().ok()?;
+    let focused_at = |id: &str| LAST_FOCUSED.lock().ok()?.iter().find(|(i, _)| i == id).map(|(_, t)| *t);
     list.iter()
         .filter(|(s, _)| s.focused)
         .max_by_key(|(_, at)| *at)
+        .or_else(|| list.iter().filter(|(s, _)| focused_at(&s.id).is_some()).max_by_key(|(s, _)| focused_at(&s.id)))
         .or_else(|| list.iter().max_by_key(|(_, at)| *at))
         .map(|(s, _)| s.clone())
 }
 
-/// The tab holding the microphone, from whichever Chrome profile reported one most recently,
-/// with that profile's account. Only used while Windows confirms Chrome is actually using the mic.
+/// The tab that's in a call (a live mic, or a connected call receiving audio: see mic.js), from
+/// whichever Chrome profile reported one most recently, with that profile's account.
 pub fn call_url() -> Option<(String, Option<String>)> {
     let list = PROFILES.lock().ok()?;
     list.iter()
-        .filter(|(s, _)| !s.call_url.is_empty())
+        // Fresh only: the extension reports at least every 30s, so older means Chrome closed.
+        .filter(|(s, at)| !s.call_url.is_empty() && at.elapsed() < Duration::from_secs(70))
         .max_by_key(|(_, at)| *at)
         .map(|(s, _)| (s.call_url.clone(), s.account.clone()))
 }
@@ -102,6 +109,12 @@ fn pause_word(account: Option<&str>) -> Option<String> {
 fn store(state: BrowserState) {
     let Ok(mut list) = PROFILES.lock() else { return };
     let now = Instant::now();
+    if state.focused {
+        if let Ok(mut f) = LAST_FOCUSED.lock() {
+            f.retain(|(id, _)| *id != state.id);
+            f.push((state.id.clone(), now));
+        }
+    }
     // Forget profiles that haven't reported for 10 minutes (Chrome window closed).
     list.retain(|(s, at)| s.id != state.id && now.duration_since(*at) < Duration::from_secs(600));
     list.push((state, now));
@@ -224,5 +237,22 @@ mod tests {
         assert_eq!(pause_word(Some("main@x.com")).as_deref(), Some("pause:diep.io"));
         set_pause(None);
         assert_eq!(pause_word(Some("fun@x.com")), None);
+    }
+
+    #[test]
+    fn back_to_chrome_uses_the_last_focused_profile() {
+        let st = |id: &str, url: &str, focused: bool| BrowserState {
+            id: id.into(),
+            url: url.into(),
+            focused,
+            ..Default::default()
+        };
+        store(st("main", "https://meet.google.com/abc", true)); // in the Meet window
+        store(st("main", "https://meet.google.com/abc", false)); // clicked the desktop
+        store(st("fun", "chrome://newtab/", false)); // another profile's 30s check-in
+        // Clicked Chrome's title bar; its "I'm focused" report hasn't arrived yet.
+        assert_eq!(browser().unwrap().url, "https://meet.google.com/abc");
+        store(st("fun", "https://youtube.com/", true)); // now the fun window is in front
+        assert_eq!(browser().unwrap().url, "https://youtube.com/");
     }
 }

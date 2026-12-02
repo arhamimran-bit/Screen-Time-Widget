@@ -65,6 +65,13 @@ pub fn active() -> Vec<CallApp> {
     found
 }
 
+/// A running process with this exe name, as a call app (for a call the Chrome extension spotted).
+pub fn running(exe: &str) -> Option<CallApp> {
+    let pid = running_processes().into_iter().find(|(_, e)| e == exe)?.0;
+    let path = unsafe { tracker::exe_path(pid) }?;
+    Some(CallApp { exe: exe.to_string(), path, pid })
+}
+
 unsafe fn mic_users() -> Vec<MicUser> {
     let mut users = Vec::new();
     let mut root = HKEY::default();
