@@ -62,6 +62,8 @@ const ANIM_TIMER: usize = 2;
 const ANIM_MS: f32 = 220.0;
 /// Posted by the outside-click watcher: hide the bar's time box.
 const WM_UNPICK: u32 = WM_APP + 1;
+/// Over the fun limit on a game or app (nothing to pause): the popup returns this soon after OK.
+const GAME_POPUP_SECS: u64 = 3;
 
 // ---------- Colours ----------
 const fn rgb(hex: u32) -> D2D1_COLOR_F {
@@ -851,7 +853,11 @@ impl App {
                 button_color: parse_color(&work.color),
             }
         });
-        crate::nag::tick(text, every);
+        // Games (a site that only counts while you press keys, like diep.io) and desktop apps
+        // can't be paused like a video. So for them the popup comes back a few seconds after
+        // you dismiss it: it takes the keyboard each time, which makes playing on impossible.
+        let unpausable = over.is_some_and(|a| !self.config.pausable(&a.key));
+        crate::nag::tick(text, if unpausable { GAME_POPUP_SECS } else { every });
         self.fun = Some(b);
     }
 

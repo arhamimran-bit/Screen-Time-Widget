@@ -45,7 +45,9 @@ FUN LIMIT (optional)
 Right-click > "Fun limit". Entertainment time is then limited to half of your
 Work time today (1 hour of work earns 30 minutes of fun). The widget shows how
 much is left. When it runs out, a "Time's up" popup appears every minute while
-you're on Entertainment, and videos on that site are paused. Resets at midnight.
+you're on Entertainment, and videos on that site are paused. Games and apps
+can't be paused, so for them the popup comes back 3 seconds after you close it.
+Resets at midnight.
 
 YOUR DATA
 Everything stays on your computer, in %LOCALAPPDATA%\ScreenTimeWidget

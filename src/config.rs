@@ -184,6 +184,13 @@ impl Config {
     }
 
     /// Is this "app:x.exe" / "site:host[/path]" key on the ignore list?
+    /// Can the fun limit stop this by pausing it? Only a website that counts while its video
+    /// plays (YouTube). Games (sites that only count while you press keys, like diep.io) and
+    /// desktop apps can't be paused, so the "Time's up" popup comes back much sooner for them.
+    pub fn pausable(&self, key: &str) -> bool {
+        key.starts_with("site:") && self.rule_for(key).video
+    }
+
     pub fn is_ignored(&self, key: &str) -> bool {
         if self.ignore.is_empty() {
             return false;
@@ -344,5 +351,21 @@ mod tests {
         assert_eq!((not_signed_in.cat, not_signed_in.account), (2, None));
         assert_eq!(c.rule_for("site:youtube.com").cat, 1); // old data, before accounts
         assert_eq!(c.rule_for("site:claude.ai").cat, 0);
+    }
+
+    #[test]
+    fn games_and_apps_cant_be_paused() {
+        let c: Config = serde_json::from_str(
+            r##"{"categories":[
+                {"name":"Fun","color":"#000","count_while_video_plays":true,
+                 "apps":[{"name":"Some game","exe":"Game.exe"}],
+                 "sites":[{"name":"YouTube","domain":"youtube.com","account":"fun@x.com"},
+                          {"name":"diep.io","domain":"diep.io","idle_secs":60,"count_while_video_plays":false}]}
+               ],"other":{"name":"Other","color":"#000"}}"##,
+        )
+        .unwrap();
+        assert!(c.pausable("site:youtube.com#fun@x.com")); // video: pause it, popup every 60s
+        assert!(!c.pausable("site:diep.io")); // browser game: popup returns fast
+        assert!(!c.pausable("app:game.exe")); // desktop app/game: popup returns fast
     }
 }

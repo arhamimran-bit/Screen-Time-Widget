@@ -63,7 +63,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 | **Trends** | Each category shows ▲/▼ and by how much: Today vs your average over the last 7 days *up to the same time of day*, 7D/30D vs the previous 7/30 days. Green when it moves the way you want (more Work, less Entertainment). Appears once there's a week of history (two weeks for 30D). |
 | **Smart idle detection** | Stops counting 2 minutes after you walk away, but keeps counting while a video plays (any Chrome tab, or any app playing sound). The desktop, taskbar, Start menu and desktop widgets count as "Not tracking", unless a video is still playing on another screen. |
 | **Calls win** | In a call on one screen and clicking around on the other? While an app is using the microphone (Zoom, Discord, Google Meet…, even muted), the time goes to the call. |
-| **Fun limit** *(optional)* | Entertainment can use at most half of today's Work: 1 hour of work earns 30 minutes of fun. A small pill shows what's left ("34m left"). When it runs out, a *Time's up* popup (with an alert sound) appears every minute while you're on Entertainment, and videos on that site are paused. Resets at midnight. |
+| **Fun limit** *(optional)* | Entertainment can use at most half of today's Work: 1 hour of work earns 30 minutes of fun. A small pill shows what's left ("34m left"). When it runs out, a *Time's up* popup (with an alert sound) appears every minute while you're on Entertainment, and videos on that site are paused. Games and apps can't be paused, so for them the popup comes back 3 seconds after you close it and keeps taking the keyboard: no playing on. (A browser game counts as a game when it has `"count_while_video_plays": false`, see below.) Resets at midnight. |
 | **Per-profile sites** *(optional, advanced)* | With several Chrome profiles, a site can count in a category only in one of them, e.g. YouTube is Entertainment in your *fun* profile but Other in your study profile. Each profile's rows in Other get a small coloured dot. |
 
 ## Add, move or remove apps and websites
@@ -105,7 +105,7 @@ Right-click the widget → **Edit categories (config.json)**. It opens in Notepa
 
 - **New category**: copy a whole category block and give it a new name and colour.
 - **Colours**: the `"color"` values are used with the *Original* theme. Any other theme from the right-click menu colours the categories for you (1st category vivid, 2nd light, the rest deep, *Other* muted).
-- **Per-item rules**: any app or site can override `idle_secs` and `count_while_video_plays`. A browser game can use `"idle_secs": 60, "count_while_video_plays": false`, so it only counts while you're actually playing.
+- **Per-item rules**: any app or site can override `idle_secs` and `count_while_video_plays`. A browser game can use `"idle_secs": 60, "count_while_video_plays": false`, so it only counts while you're actually playing (and the fun limit treats it as a game).
 - **Only in one Chrome profile**: add the Google account that profile is signed in with: `{ "name": "YouTube", "domain": "youtube.com", "account": "you.fun@gmail.com" }`. In your other profiles it goes to *Other*. Give each profile a dot colour with a top-level `"accounts": [{ "email": "you.work@gmail.com", "name": "work", "color": "#F4511E" }]`.
 - **Fun limit settings**: the menu switch uses half of Work. For a different share, add a top-level `"limit": { "category": "Entertainment", "earned_by": "Work", "ratio": 0.5, "popup_every_secs": 60 }` (`ratio` 1.0 = as much fun as work).
 

@@ -5,6 +5,8 @@
 //! on Entertainment with no earned time left, the popup appears in the middle of your screen,
 //! jumps in front of everything and takes the keyboard. Dismiss it and it comes back after
 //! `popup_every_secs` (60s) if you're still on Entertainment. On purpose there's no snooze.
+//! Games and apps can't be paused like a video, so for them it comes back after 3 seconds
+//! (ui.rs `GAME_POPUP_SECS`): it keeps taking the keyboard, so you can't keep playing.
 //! (Pausing the video is separate: the widget tells the Chrome extension via `server::set_pause`.
 //! A playing video checks in every 3s, so the pause arrives within ~3s.)
 
