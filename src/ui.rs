@@ -60,6 +60,8 @@ const ICON: f32 = 20.0;
 const TICK_TIMER: usize = 1;
 const ANIM_TIMER: usize = 2;
 const ANIM_MS: f32 = 220.0;
+/// Posted by the outside-click watcher: hide the bar's time box.
+const WM_UNPICK: u32 = WM_APP + 1;
 
 // ---------- Colours ----------
 const fn rgb(hex: u32) -> D2D1_COLOR_F {
@@ -249,6 +251,52 @@ thread_local! {
 /// wndproc re-entrantly, e.g. while a menu or window drag is open).
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+}
+
+// ---------- Clicks outside the widget ----------
+// The widget never takes focus (so clicking it doesn't pull you out of your work), which also
+// means Windows doesn't tell it when you click another window. So while a bar's time box is
+// showing, a low-level mouse hook watches for a click outside the widget and hides the box.
+// The hook only exists while the box is visible.
+thread_local! {
+    static OUTSIDE_HOOK: std::cell::Cell<Option<(HHOOK, HWND)>> = const { std::cell::Cell::new(None) };
+}
+
+fn watch_outside_clicks(hwnd: HWND, on: bool) {
+    OUTSIDE_HOOK.with(|h| unsafe {
+        match (h.get(), on) {
+            (None, true) => {
+                let hmod = GetModuleHandleW(None).unwrap_or_default();
+                if let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(outside_click), hmod, 0) {
+                    h.set(Some((hook, hwnd)));
+                }
+            }
+            (Some((hook, _)), false) => {
+                let _ = UnhookWindowsHookEx(hook);
+                h.set(None);
+            }
+            _ => {}
+        }
+    });
+}
+
+unsafe extern "system" fn outside_click(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let down = matches!(
+        wp.0 as u32,
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
+    );
+    if code >= 0 && down {
+        if let Some((_, hwnd)) = OUTSIDE_HOOK.with(|h| h.get()) {
+            let pt = (*(lp.0 as *const MSLLHOOKSTRUCT)).pt;
+            let mut r = RECT::default();
+            let _ = GetWindowRect(hwnd, &mut r);
+            if pt.x < r.left || pt.x >= r.right || pt.y < r.top || pt.y >= r.bottom {
+                // Post, don't handle here: this runs inside Windows' input handling.
+                let _ = PostMessageW(hwnd, WM_UNPICK, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+    CallNextHookEx(None, code, wp, lp)
 }
 
 // ---------- Startup ----------
@@ -567,7 +615,17 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 with_app(|a| a.save_all());
                 LRESULT(0)
             }
+            WM_UNPICK => {
+                with_app(|a| {
+                    if a.picked.take().is_some() {
+                        a.invalidate();
+                    }
+                });
+                watch_outside_clicks(hwnd, false);
+                LRESULT(0)
+            }
             WM_DESTROY => {
+                watch_outside_clicks(hwnd, false);
                 with_app(|a| a.save_all());
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -979,6 +1037,7 @@ impl App {
                 }
             }
         }
+        watch_outside_clicks(self.hwnd, self.picked.is_some());
     }
 
     /// Mouse wheel scrolls the breakdown list.
