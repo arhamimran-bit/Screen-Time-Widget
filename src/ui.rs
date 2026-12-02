@@ -104,6 +104,8 @@ enum Hit {
     Period(usize),
     /// The big number: switches 7D/30D between "avg / day" and "total".
     Total,
+    /// A chart bar: click to show its time in a small box.
+    Bar(usize),
 }
 
 struct Fonts {
@@ -165,6 +167,8 @@ struct App {
     fun: Option<Budget>,
     /// 7D/30D show totals for the whole window instead of per-day averages (click the big number).
     show_total: bool,
+    /// The chart bar whose time is shown in a small box (clicked), if any.
+    picked: Option<usize>,
 
     last_tick: Instant,
     carry_ms: u64,
@@ -223,6 +227,8 @@ struct Summary {
     /// (bar index, text). False = the usual 24 hour-of-day bars.
     by_day: bool,
     labels: Vec<(usize, String)>,
+    /// Name of every bar, for the click box: "8pm" or "Mon Dec 1".
+    bar_names: Vec<String>,
     /// One-line insight under the big number.
     insight: String,
     insight_color: D2D1_COLOR_F,
@@ -333,6 +339,7 @@ pub fn run() {
             current: None,
             fun: None,
             show_total: false,
+            picked: None,
             last_tick: now,
             carry_ms: 0,
             last_save: now,
@@ -843,6 +850,11 @@ impl App {
         if self.hit_total(x, y) {
             return Hit::Total;
         }
+        if (CHART_L..CHART_R).contains(&x) && (CHART_T..CHART_B + 19.0).contains(&y) {
+            let n = self.summary.as_ref().map_or(24, |s| s.slots.len().max(1));
+            let i = ((x - CHART_L) / ((CHART_R - CHART_L) / n as f32)) as usize;
+            return Hit::Bar(i.min(n - 1));
+        }
         if x < LEFT_W || self.progress != self.target {
             return Hit::None;
         }
@@ -913,18 +925,28 @@ impl App {
                 self.animate_to(1.0);
             }
             Hit::Back => self.animate_to(0.0),
+            Hit::Bar(i) => {
+                self.picked = if self.picked == Some(i) { None } else { Some(i) };
+                self.invalidate();
+            }
             Hit::Total => {
+                self.picked = None;
                 self.show_total = !self.show_total;
                 self.summary = None;
                 self.invalidate();
             }
             Hit::Period(i) => {
+                self.picked = None;
                 self.settings.period = Period::ALL[i];
                 self.settings.save();
                 self.summary = None;
                 self.invalidate();
             }
-            Hit::None => {}
+            Hit::None => {
+                if self.picked.take().is_some() {
+                    self.invalidate();
+                }
+            }
         }
     }
 
@@ -1160,7 +1182,17 @@ impl App {
         // Otherwise: the usual hour-of-day bars (today's, or the window's average).
         if totals {
             let max = day_sum.iter().map(|c| c.iter().sum::<u64>()).max().unwrap_or(0);
-            let y_max = [3600, 7200, 14400, 21600, 28800, 43200, 57600, 86400].into_iter().find(|&m| m >= max).unwrap_or(86400);
+            // The smallest step that fits the busiest day, so light weeks still fill the chart.
+            let y_max = [600, 1200, 1800, 3600, 7200, 14400, 21600, 28800, 43200, 57600, 86400]
+                .into_iter()
+                .find(|&m| m >= max)
+                .unwrap_or(86400);
+            let bar_names = (0..len)
+                .map(|i| {
+                    let d = start.add(i as i64);
+                    format!("{} {}", d.weekday_short(), d.short())
+                })
+                .collect();
             let labels = (0..len)
                 .filter(|i| len <= 7 || (len - 1 - i) % 7 == 0) // 30D: one date per week, ending today
                 .map(|i| {
@@ -1170,7 +1202,8 @@ impl App {
                 .collect();
             let slots = day_sum.iter().map(|row| row.iter().map(|&s| s as u32).collect()).collect();
             return Summary {
-                period, totals, avg: total, cats, slots, now_slot: len - 1, y_max, by_day: true, labels, insight, insight_color,
+                period, totals, avg: total, cats, slots, now_slot: len - 1, y_max, by_day: true, labels, bar_names, insight,
+                insight_color,
             };
         }
         let y_max = if period == Period::Day {
@@ -1180,8 +1213,11 @@ impl App {
             [600, 1200, 1800, 3600].into_iter().find(|&m| m >= max).unwrap_or(3600)
         };
 
+        let start_h = self.config.day_starts_at_hour.min(23);
+        let bar_names = (0..24u32).map(|h| hour_label((start_h + h) % 24)).collect();
         Summary {
-            period, totals, avg: total / shown_div, cats, slots, now_slot, y_max, by_day: false, labels: Vec::new(), insight, insight_color,
+            period, totals, avg: total / shown_div, cats, slots, now_slot, y_max, by_day: false, labels: Vec::new(), bar_names,
+            insight, insight_color,
         }
     }
 
@@ -1333,6 +1369,29 @@ impl App {
                 y -= h;
             }
         }
+        self.draw_picked(g, s, slot_w, ch, y_max);
+    }
+
+    /// The clicked bar: a faint column behind it and a small box above it with its time
+    /// ("Mon Dec 1 · 3h 12m"). With a category open, it shows just that category's time.
+    unsafe fn draw_picked(&self, g: &Gfx, s: &Summary, slot_w: f32, ch: f32, y_max: f32) {
+        let Some(i) = self.picked.filter(|&i| i < s.slots.len()) else { return };
+        let bar = &s.slots[i];
+        let secs: u64 = if self.target == 1.0 { bar.get(self.detail_cat).map_or(0, |&v| v as u64) } else { bar.iter().map(|&v| v as u64).sum() };
+        let x0 = CHART_L + i as f32 * slot_w;
+        fill(g, x0, CHART_T, x0 + slot_w, CHART_B, alpha(WHITE, 0.07));
+
+        let f = &self.fonts;
+        let name = s.bar_names.get(i).cloned().unwrap_or_default();
+        let time = util::fmt_dur(secs);
+        let (nw, tw) = (self.text_width(&name, &f.sub), self.text_width(&time, &f.pill));
+        let w = 8.0 + nw + 6.0 + tw + 8.0;
+        let bar_top = CHART_B - ((secs as f32 / y_max).min(1.0) * ch);
+        let bottom = (bar_top - 4.0).clamp(CHART_T + 18.0, CHART_B);
+        let left = (x0 + slot_w / 2.0 - w / 2.0).clamp(4.0, LEFT_W - 4.0 - w);
+        round(g, left, bottom - 20.0, left + w, bottom, 6.0, SEG_ON);
+        text(g, &name, &f.sub, left + 8.0, bottom - 20.0, left + 8.0 + nw + 2.0, bottom, TEXT2);
+        text(g, &time, &f.pill, left + 8.0 + nw + 6.0, bottom - 20.0, left + w, bottom, TEXT);
     }
 
     /// Small pill at the right of the insight line: how much fun time is left today
