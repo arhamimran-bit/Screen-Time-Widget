@@ -102,6 +102,8 @@ enum Hit {
     Row(usize),
     Back,
     Period(usize),
+    /// The big number: switches 7D/30D between "avg / day" and "total".
+    Total,
 }
 
 struct Fonts {
@@ -161,6 +163,8 @@ struct App {
     current: Option<Activity>,
     /// Today's fun budget (config "limit"), None when the limit is off.
     fun: Option<Budget>,
+    /// 7D/30D show totals for the whole window instead of per-day averages (click the big number).
+    show_total: bool,
 
     last_tick: Instant,
     carry_ms: u64,
@@ -206,6 +210,8 @@ struct CatView {
 /// Everything one frame needs. In 7D/30D, all times are **averages per day**.
 struct Summary {
     period: Period,
+    /// 7D/30D: true = totals for the window, false = averages per day.
+    totals: bool,
     avg: u64,
     cats: Vec<CatView>,
     /// slots[hour][category] = seconds. Today: actual. 7D/30D: average for that hour of the day.
@@ -321,6 +327,7 @@ pub fn run() {
             names: HashMap::new(),
             current: None,
             fun: None,
+            show_total: false,
             last_tick: now,
             carry_ms: 0,
             last_save: now,
@@ -828,6 +835,9 @@ impl App {
                 sx += w;
             }
         }
+        if self.hit_total(x, y) {
+            return Hit::Total;
+        }
         if x < LEFT_W || self.progress != self.target {
             return Hit::None;
         }
@@ -842,6 +852,11 @@ impl App {
             return Hit::Back;
         }
         Hit::None
+    }
+
+    /// The big-number row on the left (only clickable in 7D/30D, where avg and total differ).
+    fn hit_total(&self, x: f32, y: f32) -> bool {
+        self.settings.period != Period::Day && (14.0..LEFT_W - 16.0).contains(&x) && (36.0..76.0).contains(&y)
     }
 
     fn set_hover(&mut self, h: Hit) {
@@ -893,6 +908,11 @@ impl App {
                 self.animate_to(1.0);
             }
             Hit::Back => self.animate_to(0.0),
+            Hit::Total => {
+                self.show_total = !self.show_total;
+                self.summary = None;
+                self.invalidate();
+            }
             Hit::Period(i) => {
                 self.settings.period = Period::ALL[i];
                 self.settings.save();
@@ -1086,17 +1106,21 @@ impl App {
         // Arrows only once there's enough history to be meaningful (the user prefers accurate
         // arrows over early ones): a full previous week for Today/7D, two weeks for 30D.
         let min_prev_days = if period == Period::Month { 14 } else { 7 };
+        // Totals view (7D/30D, after clicking the big number): show the window's totals instead of
+        // per-day averages. Arrows compare daily averages, so they make way for each category's share.
+        let totals = self.show_total && period != Period::Day;
+        let shown_div = if totals { 1 } else { div };
         for (i, (c, m)) in cats.iter_mut().zip(merged).enumerate() {
-            c.secs /= div;
-            if prev_div >= min_prev_days {
-                c.trend = Some(c.secs as i64 - (prev_cat[i] / prev_div) as i64);
+            if prev_div >= min_prev_days && !totals {
+                c.trend = Some((c.secs / div) as i64 - (prev_cat[i] / prev_div) as i64);
             }
+            c.secs /= shown_div;
             let config = &self.config;
             c.items = m
                 .into_iter()
                 .map(|((name, account), (secs, key, _))| {
                     let badge = account.map(|a| config.account_color(&a).map_or(SUB, parse_color));
-                    ItemView { name, key, secs: secs / div, badge }
+                    ItemView { name, key, secs: secs / shown_div, badge }
                 })
                 .filter(|it| it.secs >= 1)
                 .collect();
@@ -1131,7 +1155,7 @@ impl App {
             [600, 1200, 1800, 3600].into_iter().find(|&m| m >= max).unwrap_or(3600)
         };
 
-        Summary { period, avg: total / div, cats, slots, now_slot, y_max, insight, insight_color }
+        Summary { period, totals, avg: total / shown_div, cats, slots, now_slot, y_max, insight, insight_color }
     }
 
     // ----- drawing -----
@@ -1215,8 +1239,14 @@ impl App {
         let big = util::fmt_dur(s.avg);
         text(g, &big, &f.total, 16.0, 34.0, LEFT_W - 16.0, 80.0, TEXT);
         let bw = self.text_width(&big, &f.total);
-        let suffix = if s.period == Period::Day { "today" } else { "avg / day" };
-        text(g, suffix, &f.suffix, 16.0 + bw + 7.0, 52.0, LEFT_W - 16.0, 72.0, SUB);
+        let suffix = match (s.period, s.totals) {
+            (Period::Day, _) => "today",
+            (Period::Week, true) => "total · 7 days",
+            (Period::Month, true) => "total · 30 days",
+            _ => "avg / day",
+        };
+        let suffix_col = if self.hover == Hit::Total { TEXT2 } else { SUB };
+        text(g, suffix, &f.suffix, 16.0 + bw + 7.0, 52.0, LEFT_W - 16.0, 72.0, suffix_col);
         let insight_r = self.draw_fun_pill(g).unwrap_or(LEFT_W - 16.0);
         text(g, &s.insight, &f.sub, 17.0, 78.0, insight_r, 94.0, s.insight_color);
 
@@ -1336,7 +1366,7 @@ impl App {
         let f = &self.fonts;
         let Some(c) = s.cats.get(self.detail_cat) else { return };
         let (x, r) = (LEFT_W + off, W + off);
-        let per_day = if s.period == Period::Day { "" } else { "/day" };
+        let per_day = if s.period == Period::Day || s.totals { "" } else { "/day" };
 
         if self.hover == Hit::Back {
             round(g, x + 6.0, 6.0, r - 6.0, DETAIL_HEAD - 4.0, 8.0, HOVER);
