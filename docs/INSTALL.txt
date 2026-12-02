@@ -21,6 +21,12 @@ SCREEN TIME WIDGET - HOW TO INSTALL (Windows 10/11)
    d. Using several Chrome profiles? Do a-c in each profile.
    The extension only talks to the widget on your own computer (127.0.0.1).
 
+UPDATING TO A NEW VERSION
+- Right-click the widget > Exit. Unzip the new version over this folder.
+- Run ScreenTimeWidget.exe again.
+- In chrome://extensions, click the reload icon on the extension (in every profile).
+- Your history is kept.
+
 USING IT
 - Drag the widget to move it. Click Today / 7D / 30D to switch views.
 - Click a category (Work, Entertainment, Other) to see every app and site in it.

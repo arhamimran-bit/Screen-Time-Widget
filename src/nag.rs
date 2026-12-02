@@ -6,7 +6,7 @@
 //! jumps in front of everything and takes the keyboard. Dismiss it and it comes back after
 //! `popup_every_secs` (60s) if you're still on Entertainment. On purpose there's no snooze.
 //! (Pausing the video is separate: the widget tells the Chrome extension via `server::set_pause`.
-//! Taking focus makes Chrome report in straight away, so the pause is instant.)
+//! A playing video checks in every 3s, so the pause arrives within ~3s.)
 
 use std::cell::RefCell;
 use std::time::Instant;

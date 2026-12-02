@@ -31,6 +31,8 @@ A tiny, private screen-time widget for Windows. It shows **where your laptop tim
 
 The zip also contains `INSTALL.txt` with the same steps.
 
+**Update to a new version:** right-click the widget → *Exit*, unzip the new version over the old folder, and run `ScreenTimeWidget.exe` again. Then click the reload icon (↻) on the extension in `chrome://extensions`, in every profile. Your history is kept.
+
 **Uninstall:** right-click → untick *Start with Windows* → *Exit*, then delete the folder. Your history is in `%LOCALAPPDATA%\ScreenTimeWidget` (right-click → *Open data folder*); delete that too if you want it gone.
 
 ## Using it

@@ -15,11 +15,25 @@
     }
   };
 
+  // While something plays, check in every 3s. Without this, a video that just keeps playing
+  // never makes Chrome talk to the widget, so a "pause" for the fun limit could never arrive.
+  let ping = null;
   const check = () => {
     const playing = isPlaying();
     if (playing !== last) {
       last = playing;
       send({ type: 'media', playing });
+    }
+    if (playing && !ping) {
+      ping = setInterval(() => {
+        if (isPlaying()) {
+          send({ type: 'media', playing: true });
+        } else {
+          clearInterval(ping);
+          ping = null;
+          check();
+        }
+      }, 3000);
     }
   };
 
@@ -45,6 +59,8 @@
   });
 
   addEventListener('pagehide', () => {
+    clearInterval(ping);
+    ping = null;
     if (last) {
       last = false;
       send({ type: 'media', playing: false });
