@@ -97,9 +97,11 @@ The slide animation just draws the summary and the detail panel shifted by an x-
 |---|---|
 | `config.json` | Your categories, apps, sites and idle rules. Edit it and the widget reloads within ~3s. |
 | `days/2026-11-17.json` | Seconds per app/site, plus seconds per hour (for the chart) |
-| `settings.json` | Widget position, always-on-top, lock |
+| `settings.json` | Widget position, always-on-top, lock, theme |
 
 Categories aren't saved in the day files. They're worked out when drawing, so if you move a site from Other to Work, today's history moves with it.
+
+**Themes (`theme.rs`).** Colors work the same way: nothing is saved with your history. Picking *Theme ▸ Purple* from the menu stores the word "Purple" in `settings.json`; every time the config is loaded, `theme::apply` paints over the category colors with that theme's four shades (vivid, light, deep, muted). *Original* stores nothing, so the colors from `config.json` show.
 
 ## 6. Why it's so light
 

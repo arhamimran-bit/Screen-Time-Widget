@@ -31,7 +31,7 @@ USING IT
 - Drag the widget to move it. Click Today / 7D / 30D to switch views.
 - Click a category (Work, Entertainment, Other) to see every app and site in it.
 - Right-click the widget for: Always on top, Lock position, Start with Windows,
-  Fun limit, Edit categories, Open data folder, Help, Exit.
+  Fun limit, Theme (colors), Edit categories, Open data folder, Help, Exit.
 
 ADD OR MOVE APPS AND WEBSITES
 - Right-click the widget > "Edit categories (config.json)". It opens in Notepad.

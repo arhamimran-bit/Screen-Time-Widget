@@ -18,6 +18,7 @@ mod nag;
 mod server;
 mod settings;
 mod storage;
+mod theme;
 mod tracker;
 mod ui;
 mod util;

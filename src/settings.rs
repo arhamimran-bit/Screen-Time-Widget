@@ -21,6 +21,10 @@ pub struct Settings {
     /// (on if it has a "limit" block). Some(true/false) = switched on/off from the menu.
     #[serde(default)]
     pub fun_limit: Option<bool>,
+    /// Color theme from the right-click menu ("Blue", "Purple"… see theme.rs).
+    /// None = "Original": the colors written in config.json.
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq)]

@@ -49,6 +49,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 | Lock position | Stop it from being dragged by accident. |
 | Start with Windows | Launch it automatically when you sign in. |
 | Fun limit (earn it by working) | Limit Entertainment to half of today's Work (see below). Off by default. |
+| Theme | Pick the widget's colors: *Original* (blue, orange, grey) or one color in shades: Blue, Sky, Indigo, Purple, Pink, Orange, Teal. Your history isn't touched. |
 | Edit categories (config.json) | Add, move or remove apps and websites (see below). |
 | Open data folder | Your settings and history. |
 | Help | Opens this page. |
@@ -103,6 +104,7 @@ Right-click the widget → **Edit categories (config.json)**. It opens in Notepa
 *(`//` comments are only for this explanation; JSON files can't contain them.)*
 
 - **New category**: copy a whole category block and give it a new name and colour.
+- **Colours**: the `"color"` values are used with the *Original* theme. Any other theme from the right-click menu colours the categories for you (1st category vivid, 2nd light, the rest deep, *Other* muted).
 - **Per-item rules**: any app or site can override `idle_secs` and `count_while_video_plays`. A browser game can use `"idle_secs": 60, "count_while_video_plays": false`, so it only counts while you're actually playing.
 - **Only in one Chrome profile**: add the Google account that profile is signed in with: `{ "name": "YouTube", "domain": "youtube.com", "account": "you.fun@gmail.com" }`. In your other profiles it goes to *Other*. Give each profile a dot colour with a top-level `"accounts": [{ "email": "you.work@gmail.com", "name": "work", "color": "#F4511E" }]`.
 - **Fun limit settings**: the menu switch uses half of Work. For a different share, add a top-level `"limit": { "category": "Entertainment", "earned_by": "Work", "ratio": 0.5, "popup_every_secs": 60 }` (`ratio` 1.0 = as much fun as work).
@@ -151,6 +153,7 @@ src/
   main.rs       entry point: single instance, DPI awareness, start server + UI
   ui.rs         window, message loop, mouse, menu, animations, all drawing
   nag.rs        the "Time's up" popup for the fun limit
+  theme.rs      the color themes in the right-click menu
   tracker.rs    which app/site is in front, idle detection
   calls.rs      which apps are using the microphone
   config.rs     categories and matching rules

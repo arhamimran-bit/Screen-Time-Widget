@@ -307,10 +307,11 @@ pub fn run() {
         let fonts = create_fonts(&dw).expect("fonts");
         crate::nag::init(&d2d, &dw);
 
-        let (config, config_error) = match Config::load() {
+        let (mut config, config_error) = match Config::load() {
             Ok(c) => (c, None),
             Err(e) => (Config::builtin(), Some(e)),
         };
+        crate::theme::apply(&mut config, settings.theme.as_deref());
         let (date, _) = storage::logical_now(config.day_starts_at_hour);
         let first_day = storage::first_day()
             .and_then(|d| Date::parse(&d))
@@ -588,9 +589,13 @@ const ID_DATA: usize = 5;
 const ID_EXIT: usize = 6;
 const ID_FUN_LIMIT: usize = 7;
 const ID_HELP: usize = 8;
+/// Theme submenu: ID_THEME = "Original", ID_THEME + 1 + i = theme::THEMES[i].
+const ID_THEME: usize = 100;
 
 unsafe fn show_menu(hwnd: HWND) {
-    let Some((topmost, locked, fun_limit)) = with_app(|a| (a.settings.topmost, a.settings.locked, a.limit().is_some())) else {
+    let Some((topmost, locked, fun_limit, theme)) =
+        with_app(|a| (a.settings.topmost, a.settings.locked, a.limit().is_some(), a.settings.theme.clone()))
+    else {
         return;
     };
     let Ok(menu) = CreatePopupMenu() else { return };
@@ -599,6 +604,16 @@ unsafe fn show_menu(hwnd: HWND) {
     let _ = AppendMenuW(menu, MF_STRING | check(locked), ID_LOCK, w!("Lock position"));
     let _ = AppendMenuW(menu, MF_STRING | check(autostart::is_enabled()), ID_AUTOSTART, w!("Start with Windows"));
     let _ = AppendMenuW(menu, MF_STRING | check(fun_limit), ID_FUN_LIMIT, w!("Fun limit (earn it by working)"));
+    // Theme ▸ Original / Blue / Purple…, with a check on the current one.
+    if let Ok(themes) = CreatePopupMenu() {
+        let current = theme.as_deref().and_then(|t| crate::theme::THEMES.iter().position(|(n, _)| *n == t));
+        let _ = AppendMenuW(themes, MF_STRING | check(current.is_none()), ID_THEME, w!("Original"));
+        for (i, (name, _)) in crate::theme::THEMES.iter().enumerate() {
+            let label = util::wide(name);
+            let _ = AppendMenuW(themes, MF_STRING | check(current == Some(i)), ID_THEME + 1 + i, PCWSTR(label.as_ptr()));
+        }
+        let _ = AppendMenuW(menu, MF_POPUP, themes.0 as usize, w!("Theme"));
+    }
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, ID_CONFIG, w!("Edit categories (config.json)"));
     let _ = AppendMenuW(menu, MF_STRING, ID_DATA, w!("Open data folder"));
@@ -644,6 +659,16 @@ unsafe fn show_menu(hwnd: HWND) {
         ID_DATA => open_path(hwnd, &util::app_dir().display().to_string(), false),
         ID_EXIT => {
             let _ = DestroyWindow(hwnd);
+        }
+        id if (ID_THEME..=ID_THEME + crate::theme::THEMES.len()).contains(&id) => {
+            with_app(|a| {
+                // ID_THEME itself = "Original" = no theme.
+                let pick = (id - ID_THEME).checked_sub(1).and_then(|i| crate::theme::THEMES.get(i));
+                a.settings.theme = pick.map(|(n, _)| n.to_string());
+                a.settings.save();
+                a.reload_config();
+                a.invalidate();
+            });
         }
         _ => {}
     }
@@ -806,9 +831,15 @@ impl App {
             return;
         }
         self.config_mtime = m;
+        self.reload_config();
+    }
+
+    /// Read config.json again and color it with the chosen theme.
+    fn reload_config(&mut self) {
         self.summary = None;
         match Config::load() {
-            Ok(c) => {
+            Ok(mut c) => {
+                crate::theme::apply(&mut c, self.settings.theme.as_deref());
                 self.config = c;
                 self.config_error = None;
                 if self.detail_cat >= self.config.n_cats() {
