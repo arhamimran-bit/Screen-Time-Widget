@@ -50,6 +50,16 @@ impl Date {
         Date::from_days(self.days() + n)
     }
 
+    /// "Mon", "Tue"... (1970-01-01 was a Thursday).
+    pub fn weekday_short(self) -> &'static str {
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][(self.days() + 3).rem_euclid(7) as usize]
+    }
+
+    /// "Dec 2".
+    pub fn short(self) -> String {
+        const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        format!("{} {}", M[(self.m - 1) as usize], self.d)
+    }
 }
 
 impl fmt::Display for Date {
@@ -69,5 +79,13 @@ mod tests {
         assert_eq!(Date::parse("2028-03-01").unwrap().add(-1).to_string(), "2028-02-29");
         assert_eq!(Date::parse("2026-03-01").unwrap().add(-1).to_string(), "2026-02-28");
         assert_eq!(Date::parse("2026-12-31").unwrap().add(1).to_string(), "2027-01-01");
+    }
+
+    #[test]
+    fn labels() {
+        assert_eq!(Date::parse("2026-12-02").unwrap().weekday_short(), "Wed");
+        assert_eq!(Date::parse("1970-01-01").unwrap().weekday_short(), "Thu");
+        assert_eq!(Date::parse("2026-11-30").unwrap().weekday_short(), "Mon");
+        assert_eq!(Date::parse("2026-12-02").unwrap().short(), "Dec 2");
     }
 }

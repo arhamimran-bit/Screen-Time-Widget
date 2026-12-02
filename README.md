@@ -36,7 +36,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 ## Using it
 
 - **Drag** to move it. **Today / 7D / 30D** switches between today and your daily average over the last 7 or 30 days.
-- **Click the big number** (in 7D/30D) to switch between *average per day* and *total* for the whole 7 or 30 days, e.g. how many hours you spent in VS Code this month. Click again to switch back.
+- **Click the big number** (in 7D/30D) to switch between *average per day* and *total* for the whole 7 or 30 days, e.g. how many hours you spent in VS Code this month. In total mode the chart shows one bar per day (Mon, Tue… or the last 30 days), so you can compare days. Click again to switch back.
 - **Click a category** to see every app and site in it, with their logos. Scroll with the mouse wheel.
 - **Right-click** for the menu:
 

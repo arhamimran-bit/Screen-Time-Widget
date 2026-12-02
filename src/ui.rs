@@ -216,8 +216,13 @@ struct Summary {
     cats: Vec<CatView>,
     /// slots[hour][category] = seconds. Today: actual. 7D/30D: average for that hour of the day.
     slots: Vec<Vec<u32>>,
+    /// Bar to highlight: the current hour, or (day bars) today.
     now_slot: usize,
     y_max: u64,
+    /// Day bars (totals view): one bar per day of the window, labelled by labels
+    /// (bar index, text). False = the usual 24 hour-of-day bars.
+    by_day: bool,
+    labels: Vec<(usize, String)>,
     /// One-line insight under the big number.
     insight: String,
     insight_color: D2D1_COLOR_F,
@@ -1055,6 +1060,8 @@ impl App {
         // The account splits e.g. YouTube in Other into one row per Chrome profile.
         let mut merged: Vec<HashMap<(String, Option<String>), (u64, String, u64)>> = (0..n).map(|_| HashMap::new()).collect();
         let mut total = 0u64;
+        // day_sum[day of the window][category] = seconds (for the totals view's day bars).
+        let mut day_sum = vec![vec![0u64; n]; len];
 
         for i in 0..len {
             let Some(day) = self.day_ref(start.add(i as i64)) else { continue };
@@ -1065,6 +1072,7 @@ impl App {
                 let (cat, name, account) = rule(key, &self.config);
                 total += it.secs;
                 cats[cat].secs += it.secs;
+                day_sum[i][cat] += it.secs;
                 let e = merged[cat].entry((name.unwrap_or_else(|| it.name.clone()), account)).or_insert((0, key.clone(), 0));
                 e.0 += it.secs;
                 if it.secs > e.2 {
@@ -1148,6 +1156,23 @@ impl App {
         };
         let insight_color = SUB;
 
+        // Totals view: the chart shows what each day of the window added up to (Mon, Tue...).
+        // Otherwise: the usual hour-of-day bars (today's, or the window's average).
+        if totals {
+            let max = day_sum.iter().map(|c| c.iter().sum::<u64>()).max().unwrap_or(0);
+            let y_max = [3600, 7200, 14400, 21600, 28800, 43200, 57600, 86400].into_iter().find(|&m| m >= max).unwrap_or(86400);
+            let labels = (0..len)
+                .filter(|i| len <= 7 || (len - 1 - i) % 7 == 0) // 30D: one date per week, ending today
+                .map(|i| {
+                    let d = start.add(i as i64);
+                    (i, if len <= 7 { d.weekday_short().to_string() } else { d.short() })
+                })
+                .collect();
+            let slots = day_sum.iter().map(|row| row.iter().map(|&s| s as u32).collect()).collect();
+            return Summary {
+                period, totals, avg: total, cats, slots, now_slot: len - 1, y_max, by_day: true, labels, insight, insight_color,
+            };
+        }
         let y_max = if period == Period::Day {
             3600
         } else {
@@ -1155,7 +1180,9 @@ impl App {
             [600, 1200, 1800, 3600].into_iter().find(|&m| m >= max).unwrap_or(3600)
         };
 
-        Summary { period, totals, avg: total / shown_div, cats, slots, now_slot, y_max, insight, insight_color }
+        Summary {
+            period, totals, avg: total / shown_div, cats, slots, now_slot, y_max, by_day: false, labels: Vec::new(), insight, insight_color,
+        }
     }
 
     // ----- drawing -----
@@ -1257,10 +1284,16 @@ impl App {
             line(g, CHART_L, y, CHART_R, y, GRID);
             text(g, &axis_label(secs), &f.axis, CHART_R + 6.0, y - 8.0, LEFT_W, y + 8.0, SUB);
         }
-        let slot_w = (CHART_R - CHART_L) / 24.0;
-        // A label every 3 hours. Dotted guides: stronger at 6/12/18, fainter at 3/9/15/21.
+        let slot_w = (CHART_R - CHART_L) / s.slots.len().max(1) as f32;
+        // Day bars: a label under each day (7D) or one date per week (30D), centred on its bar.
+        for (i, label) in &s.labels {
+            let w = self.text_width(label, &f.axis);
+            let lx = (CHART_L + (*i as f32 + 0.5) * slot_w - w / 2.0).clamp(CHART_L, CHART_R + 4.0 - w);
+            text(g, label, &f.axis, lx, CHART_B + 3.0, lx + w + 4.0, CHART_B + 19.0, SUB);
+        }
+        // Hour bars: a label every 3 hours. Dotted guides: stronger at 6/12/18, fainter at 3/9/15/21.
         let start_h = self.config.day_starts_at_hour.min(23);
-        for slot in (0..24usize).step_by(3) {
+        for slot in (0..24usize).step_by(3).filter(|_| !s.by_day) {
             let x = CHART_L + slot as f32 * slot_w;
             if slot > 0 {
                 let col = if slot % 6 == 0 { GRID } else { alpha(GRID, 0.55) };
