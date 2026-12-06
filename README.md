@@ -37,7 +37,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 
 ## Using it
 
-- **Drag** to move it. **Today / 7D / 30D** switches between today and your daily average over the last 7 or 30 days.
+- **Drag** to move it. It remembers a spot for each screen setup, so with a monitor plugged in it goes back to where you put it on the monitor, and unplugged it goes back to its laptop spot. **Today / 7D / 30D** switches between today and your daily average over the last 7 or 30 days.
 - **Click the big number** (in 7D/30D) to switch between *average per day* and *total* for the whole 7 or 30 days, e.g. how many hours you spent in VS Code this month. In total mode the chart shows one bar per day (Mon, Tue… or the last 30 days), so you can compare days. Click again to switch back.
 - **Click a bar** in the chart to see its exact time in a small box ("Mon Dec 1 · 3h 12m", or "8pm · 42m"). Click it again, anywhere empty, or on any other window to hide it. The chart's scale always fits your busiest bar, from 10 minutes up to 24 hours.
 - **Click a category** to see every app and site in it, with their logos. Scroll with the mouse wheel.
@@ -119,7 +119,7 @@ Everything stays on your computer. The widget makes no internet connections: it 
 |---|---|
 | `config.json` | Your categories |
 | `days\YYYY-MM-DD.json` | One small file per day: seconds per app/site, plus seconds per hour |
-| `settings.json` | Widget position and switches |
+| `settings.json` | Widget position (one per screen setup) and switches |
 | `icons\`, `apps.json` | Cached logos |
 
 The folder is `%LOCALAPPDATA%\ScreenTimeWidget` for the downloaded app, or the project's `data\` folder when you build it yourself.
@@ -160,6 +160,7 @@ src/
   storage.rs    one JSON file per day
   icons.rs      app logos (Windows shell) and site favicons
   server.rs     tiny localhost HTTP listener for the extension
+  screens.rs    names the connected screens (to remember a spot per setup)
   dates.rs, settings.rs, autostart.rs, util.rs
 extension/      Chrome extension (Manifest V3, plain JS)
 config.default.json   the categories a new install starts with

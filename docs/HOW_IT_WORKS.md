@@ -50,6 +50,7 @@ while GetMessageW(&mut msg, ...) {   // wait for the next message
 | `WM_LBUTTONDOWN/UP` | `mousedown/up` | Click a row, or start a drag |
 | `WM_MOUSEMOVE` | `mousemove` | Hover highlight; if the button is held, hand the drag to Windows |
 | `WM_RBUTTONUP` | `contextmenu` | Show the right-click menu |
+| `WM_DISPLAYCHANGE` | `resize` on `window.screen` | A monitor was plugged in or out: after 1.5s, move to the spot saved for this screen setup (`screens.rs`) |
 | `WM_DESTROY` | `beforeunload` | Save and quit |
 
 ## 2. How tracking works (`tracker.rs`)
@@ -101,7 +102,7 @@ The slide animation just draws the summary and the detail panel shifted by an x-
 |---|---|
 | `config.json` | Your categories, apps, sites and idle rules. Edit it and the widget reloads within ~3s. |
 | `days/2026-11-17.json` | Seconds per app/site, plus seconds per hour (for the chart) |
-| `settings.json` | Widget position, always-on-top, lock, theme |
+| `settings.json` | Widget position (one per screen setup), always-on-top, lock, theme |
 
 Categories aren't saved in the day files. They're worked out when drawing, so if you move a site from Other to Work, today's history moves with it.
 

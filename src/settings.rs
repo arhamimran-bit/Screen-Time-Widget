@@ -1,6 +1,7 @@
-//! Widget preferences (position, always-on-top, lock) in `data\settings.json`.
+//! Widget preferences (position per screen setup, always-on-top, lock) in `data\settings.json`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -25,6 +26,17 @@ pub struct Settings {
     /// None = "Original": the colors written in config.json.
     #[serde(default)]
     pub theme: Option<String>,
+    /// Where you put the widget on each screen setup (screens.rs names them), so it goes back
+    /// there when you plug a monitor in or out. `x`/`y` above stay the last spot you dragged it
+    /// to (used when a setup has nothing saved yet, and by older versions).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layouts: BTreeMap<String, Spot>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    pub x: i32,
+    pub y: i32,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Copy, PartialEq)]

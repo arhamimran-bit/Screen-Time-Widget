@@ -59,6 +59,10 @@ const ICON: f32 = 20.0;
 
 const TICK_TIMER: usize = 1;
 const ANIM_TIMER: usize = 2;
+/// A monitor was plugged in or out: wait for Windows to settle, then go to this setup's spot,
+/// and check once more a bit later (Windows sometimes moves windows around after us).
+const SCREENS_TIMER: usize = 3;
+const SCREENS_RECHECK_TIMER: usize = 4;
 const ANIM_MS: f32 = 220.0;
 /// Posted by the outside-click watcher: hide the bar's time box.
 const WM_UNPICK: u32 = WM_APP + 1;
@@ -345,8 +349,12 @@ pub fn run() {
 
         let dpi = GetDpiForWindow(hwnd).max(96);
         let (w, h) = (scale(W, dpi), scale(H, dpi));
-        let (x, y) = match (settings.x, settings.y) {
-            (Some(x), Some(y)) if on_screen(x, y, w, h) => (x, y),
+        // The spot saved for the screens connected now; else the last spot you dragged it to;
+        // else the default corner.
+        let saved = settings.layouts.get(&crate::screens::setup_name()).map(|s| (s.x, s.y));
+        let (x, y) = match (saved, settings.x, settings.y) {
+            (Some((x, y)), _, _) if on_screen(x, y, w, h) => (x, y),
+            (_, Some(x), Some(y)) if on_screen(x, y, w, h) => (x, y),
             _ => default_position(w),
         };
         let _ = SetWindowPos(hwnd, HWND::default(), x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -425,6 +433,29 @@ fn scale(v: f32, dpi: u32) -> i32 {
 unsafe fn on_screen(x: i32, y: i32, w: i32, h: i32) -> bool {
     let r = RECT { left: x, top: y, right: x + w, bottom: y + h };
     !MonitorFromRect(&r, MONITOR_DEFAULTTONULL).is_invalid()
+}
+
+/// Screens were plugged in or out: go to the spot saved for this screen setup. With nothing
+/// saved for it, stay where it is, unless it's now off every screen (then the default corner).
+/// Only you dragging the widget saves a spot (`save_position`), so this never overwrites one.
+unsafe fn follow_screens(hwnd: HWND) {
+    let Some(saved) = with_app(|a| a.settings.layouts.get(&crate::screens::setup_name()).copied()) else { return };
+    let mut r = RECT::default();
+    let _ = GetWindowRect(hwnd, &mut r);
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let (x, y) = match saved {
+        Some(s) if on_screen(s.x, s.y, w, h) => (s.x, s.y),
+        _ if on_screen(r.left, r.top, w, h) => return,
+        _ => default_position(w),
+    };
+    if (x, y) == (r.left, r.top) {
+        return;
+    }
+    let _ = SetWindowPos(hwnd, HWND::default(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    // Landing on a screen with different scaling makes Windows rescale the widget around another
+    // point (WM_DPICHANGED). Put its corner back exactly, at the right size for that screen.
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let _ = SetWindowPos(hwnd, HWND::default(), x, y, scale(W, dpi), scale(H, dpi), SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 /// Top-right corner of the primary screen's work area (excludes the taskbar).
@@ -523,6 +554,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER => {
                 match wp.0 {
                     TICK_TIMER => with_app(|a| a.on_tick()),
+                    SCREENS_TIMER | SCREENS_RECHECK_TIMER => {
+                        let _ = KillTimer(hwnd, wp.0);
+                        if wp.0 == SCREENS_TIMER {
+                            SetTimer(hwnd, SCREENS_RECHECK_TIMER, 2500, None);
+                        }
+                        follow_screens(hwnd);
+                        None
+                    }
                     ANIM_TIMER => with_app(|a| a.on_anim()),
                     _ => None,
                 };
@@ -586,6 +625,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_EXITSIZEMOVE => {
                 with_app(|a| a.save_position());
                 LRESULT(0)
+            }
+            WM_DISPLAYCHANGE => {
+                SetTimer(hwnd, SCREENS_TIMER, 1500, None);
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DPICHANGED => {
                 let r = &*(lp.0 as *const RECT);
@@ -928,6 +971,8 @@ impl App {
         }
         self.settings.x = Some(r.left);
         self.settings.y = Some(r.top);
+        // Also remember it for the screens connected right now (see follow_screens).
+        self.settings.layouts.insert(crate::screens::setup_name(), crate::settings::Spot { x: r.left, y: r.top });
         self.settings.save();
     }
 
