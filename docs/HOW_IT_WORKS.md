@@ -50,6 +50,7 @@ while GetMessageW(&mut msg, ...) {   // wait for the next message
 | `WM_LBUTTONDOWN/UP` | `mousedown/up` | Click a row, or start a drag |
 | `WM_MOUSEMOVE` | `mousemove` | Hover highlight; if the button is held, hand the drag to Windows |
 | `WM_RBUTTONUP` | `contextmenu` | Show the right-click menu |
+| `WM_INPUT` | a global `keydown` / `mousemove` listener | Note that you're at the computer (`input.rs`) |
 | `WM_DISPLAYCHANGE` | `resize` on `window.screen` | A monitor was plugged in or out: after 1.5s, move to the spot saved for this screen setup (`screens.rs`) |
 | `WM_DESTROY` | `beforeunload` | Save and quit |
 
@@ -58,7 +59,7 @@ while GetMessageW(&mut msg, ...) {   // wait for the next message
 Windows has APIs for:
 - `GetForegroundWindow()`: which window is in front
 - `GetWindowThreadProcessId()` + `QueryFullProcessImageNameW()`: which `.exe` owns it (e.g. `Code.exe`)
-- `GetLastInputInfo()`: when the keyboard or mouse was last touched (gives the idle time)
+- **Raw Input** (`input.rs`): Windows sends the widget a `WM_INPUT` message for every key and mouse event, which gives the idle time. Keys, clicks and scrolls count at once; mouse movement only if it lasts a second and actually goes somewhere, so a shaking table doesn't count. It only notes *when*, never which key. For anything Raw Input doesn't report (touch, pen), `GetLastInputInfo()` (Windows' own "last touched" time) is used.
 
 If the exe is `chrome.exe`, we use the website the extension last reported instead.
 

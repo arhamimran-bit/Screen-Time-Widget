@@ -61,7 +61,7 @@ The zip also contains `INSTALL.txt` with the same steps.
 | **Hour-of-day chart** | 24 bars stacked by category. In 7D/30D each bar is your *average* for that hour, so patterns like "I work most at night" jump out. |
 | **Peak hours** | "Work peaks 8pm–11pm": the 3-hour window when you do the most of it (in Today view: based on your last 7 days). |
 | **Trends** | Each category shows ▲/▼ and by how much: Today vs your average over the last 7 days *up to the same time of day*, 7D/30D vs the previous 7/30 days. Green when it moves the way you want (more Work, less Entertainment). Appears once there's a week of history (two weeks for 30D). |
-| **Smart idle detection** | Stops counting 2 minutes after you walk away, but keeps counting while a video plays (any Chrome tab, or any app playing sound). The desktop, taskbar, Start menu and desktop widgets count as "Not tracking", unless a video is still playing on another screen. |
+| **Smart idle detection** | Stops counting 2 minutes after you walk away (a mouse twitching on a wobbly desk doesn't count: keys, clicks and scrolling do, and so does moving the mouse for a second or more), but keeps counting while a video plays (any Chrome tab, or any app playing sound). The desktop, taskbar, Start menu and desktop widgets count as "Not tracking", unless a video is still playing on another screen. |
 | **Calls win** | In a call on one screen and clicking around on the other? While you're in a call, the time goes to the call: an app using the microphone (Zoom, Discord…), or a call in a Chrome tab (Google Meet, Zoom web…), even muted or just listening to a class. |
 | **Fun limit** *(optional)* | Entertainment can use at most half of today's Work: 1 hour of work earns 30 minutes of fun. A small pill shows what's left ("34m left"). When it runs out, a *Time's up* popup (with an alert sound) appears every minute while you're on Entertainment, and videos on that site are paused. Games and apps can't be paused, so for them the popup comes back 3 seconds after you close it and keeps taking the keyboard: no playing on. (A browser game counts as a game when it has `"count_while_video_plays": false`, see below.) Resets at midnight. |
 | **Per-profile sites** *(optional, advanced)* | With several Chrome profiles, a site can count in a category only in one of them, e.g. YouTube is Entertainment in your *fun* profile but Other in your study profile. Each profile's rows in Other get a small coloured dot. |
@@ -115,6 +115,8 @@ Right-click the widget → **Edit categories (config.json)**. It opens in Notepa
 
 Everything stays on your computer. The widget makes no internet connections: it only listens on `127.0.0.1` for the Chrome extension, which sends the current site's address, whether a video is playing, and the profile's account email (used only for per-profile rules). Nothing about page contents is read or sent.
 
+To know whether you're at the computer, Windows tells the widget when a key, click, scroll or mouse movement happens. It only notes **when**: which key you pressed is never read, saved or sent ([`src/input.rs`](src/input.rs)).
+
 | Where | What |
 |---|---|
 | `config.json` | Your categories |
@@ -154,7 +156,8 @@ src/
   ui.rs         window, message loop, mouse, menu, animations, all drawing
   nag.rs        the "Time's up" popup for the fun limit
   theme.rs      the color themes in the right-click menu
-  tracker.rs    which app/site is in front, idle detection
+  tracker.rs    which app/site is in front
+  input.rs      idle detection: are you really there? (ignores a twitching mouse)
   calls.rs      which apps are in a call (using the microphone)
   config.rs     categories and matching rules
   storage.rs    one JSON file per day

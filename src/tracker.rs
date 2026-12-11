@@ -20,19 +20,17 @@ use windows::Win32::Foundation::{CloseHandle, BOOL, FALSE, HWND, LPARAM, TRUE};
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowTextLengthW,
     GetWindowThreadProcessId, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 use crate::config::Config;
-use crate::{calls, server, util};
+use crate::{calls, input, server, util};
 
 pub struct Activity {
     pub key: String,
@@ -125,7 +123,7 @@ pub fn detect(config: &Config, names: &mut HashMap<String, String>) -> Option<Ac
     // Counting = you used keyboard/mouse recently, OR (where the rule allows) a video/audio is
     // playing: a video in a Chrome tab, or sound from the app in front (VLC, Zoom...).
     // The sound check only runs once you're past the idle time, so it costs nothing normally.
-    let counting = idle_secs() < rule.idle_secs
+    let counting = input::idle_secs() < rule.idle_secs
         || (rule.video && (playing || (!key.starts_with("site:") && app_playing_sound(&exe))));
     let exe_path = key.starts_with("app:").then_some(path);
     Some(Activity { key, name, cat: rule.cat, counting, exe_path, pid, call: false })
@@ -209,17 +207,6 @@ fn app_playing_sound(exe: &str) -> bool {
             }
         }
         false
-    }
-}
-
-/// Seconds since the last keyboard or mouse input anywhere on the system.
-fn idle_secs() -> u64 {
-    unsafe {
-        let mut lii = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-        if !GetLastInputInfo(&mut lii).as_bool() {
-            return 0;
-        }
-        (GetTickCount().wrapping_sub(lii.dwTime) / 1000) as u64
     }
 }
 

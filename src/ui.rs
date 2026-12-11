@@ -346,6 +346,7 @@ pub fn run() {
 
         // Windows 11 look: rounded corners, subtle border.
         round_corners(hwnd);
+        crate::input::register(hwnd);
 
         let dpi = GetDpiForWindow(hwnd).max(96);
         let (w, h) = (scale(W, dpi), scale(H, dpi));
@@ -625,6 +626,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_EXITSIZEMOVE => {
                 with_app(|a| a.save_position());
                 LRESULT(0)
+            }
+            WM_INPUT => {
+                crate::input::on_raw_input(windows::Win32::UI::Input::HRAWINPUT(lp.0 as _));
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_DISPLAYCHANGE => {
                 SetTimer(hwnd, SCREENS_TIMER, 1500, None);
